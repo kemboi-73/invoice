@@ -4,6 +4,12 @@
 @page {
   size: A4;
   margin: 14mm 16mm 16mm 16mm;
+  /* Paint the cream colour over the whole sheet, including the margins. */
+  background: #FAF9F5;
+}
+
+html {
+  background: #FAF9F5;
 }
 
 :root {
