@@ -325,9 +325,9 @@ class MpesaCodeTests(TestCase):
         from payments.services import extract_mpesa_code
         self.assertEqual(extract_mpesa_code({"CheckoutRequestID": "ws_CO_15012024164321519708344109"}), "")
 
-    def test_unknown_field_name_with_a_mpesa_shaped_value_is_found(self):
+    def test_nine_character_mpesa_code_is_found(self):
         from payments.services import extract_mpesa_code
-        self.assertEqual(extract_mpesa_code({"some_new_field": "QJD1ABC2XY"}), "QJD1ABC2XY")
+        self.assertEqual(extract_mpesa_code({"some_new_field": "TRD2W8SH4"}), "TRD2W8SH4")
 
 
 class ReceiptEmailTests(PaymentTestBase):

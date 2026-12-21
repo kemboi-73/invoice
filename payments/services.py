@@ -1,4 +1,4 @@
-"""Payment rules. Callbacks and webhooks are only signals; money is confirmed here with the provider APIs.
+﻿"""Payment rules. Callbacks and webhooks are only signals; money is confirmed here with the provider APIs.
 
 Rules enforced here:
 - Amounts are computed on the server from the invoice total. Browser input is never trusted.
@@ -30,8 +30,8 @@ logger = logging.getLogger("payments")
 # A pending M-Pesa prompt that is still unconfirmed after this long is treated as timed out, so the client can retry.
 MPESA_TIMEOUT = timedelta(minutes=10)
 
-# M-Pesa receipt codes are 10 uppercase letters and digits, e.g. QWE123RTY.
-MPESA_CODE_RE = re.compile(r"^[A-Z0-9]{10}$")
+# M-Pesa receipt codes are 9 or 10 uppercase letters and digits, e.g. TRD2W8SH4.
+MPESA_CODE_RE = re.compile(r"^[A-Z0-9]{9,10}$")
 # PayHero's own reference uses the same shape, so it is never used as the M-Pesa code.
 NOT_A_RECEIPT_KEYS = {"reference", "external_reference", "CheckoutRequestID", "MerchantRequestID"}
 PREFERRED_CODE_KEYS = ("mpesa_receipt_number", "mpesa_receipt", "receipt_number", "mpesa_code", "transaction_code")
