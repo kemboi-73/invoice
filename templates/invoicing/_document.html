@@ -1,0 +1,113 @@
+{% load humanize %}
+{# Shared invoice/receipt body. Used on the public page, the owner preview and the PDFs. #}
+<div class="doc">
+  <table class="layout stack">
+    <tr>
+      <td class="biz-col" style="width:55%">
+        <div class="biz-name">{{ biz.business_name }}</div>
+        <div class="biz-meta">
+          {% if biz.email %}{{ biz.email }}<br>{% endif %}
+          {% if biz.phone %}{{ biz.phone }}<br>{% endif %}
+          {% if biz.kra_pin %}KRA PIN: {{ biz.kra_pin }}{% endif %}
+        </div>
+        {% if logo_uri %}<img class="logo" src="{{ logo_uri }}" alt="">{% endif %}
+      </td>
+      <td class="title-col">
+        {% if receipt %}
+          <div class="doc-title">Receipt</div>
+          <div class="doc-number">{{ receipt.number }}</div>
+          <div class="paid-label"><span>PAID</span></div>
+        {% else %}
+          <div class="doc-title">Invoice</div>
+          <div class="doc-number">{{ invoice.number|default:"DRAFT" }}</div>
+          {% if invoice.status == "paid" %}<div class="paid-label"><span>PAID</span></div>{% endif %}
+        {% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <div class="clay-bar"></div>
+
+  <table class="layout stack">
+    <tr>
+      <td style="width:44%; padding-right:12px">
+        <div class="label">Billed to</div>
+        <div class="value">
+          <strong>{{ invoice.client.name }}</strong><br>
+          {% if invoice.client.address %}{{ invoice.client.address|linebreaksbr }}<br>{% endif %}
+          {% if invoice.client.email %}{{ invoice.client.email }}<br>{% endif %}
+          {% if invoice.client.kra_pin %}KRA PIN: {{ invoice.client.kra_pin }}{% endif %}
+        </div>
+      </td>
+      <td style="width:28%; padding-right:12px">
+        <div class="label">{% if receipt %}Invoice{% else %}Issued{% endif %}</div>
+        <div class="value">{% if receipt %}{{ invoice.number }}{% else %}{{ invoice.issue_date|date:"d M Y" }}{% endif %}</div>
+      </td>
+      <td style="width:28%">
+        <div class="label">{% if receipt %}Paid on{% else %}Due{% endif %}</div>
+        <div class="value">{% if receipt %}{{ receipt.paid_at|date:"d M Y" }}{% else %}{{ invoice.due_date|date:"d M Y" }}{% endif %}</div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="items">
+    <thead>
+      <tr>
+        <th>Description</th>
+        <th class="num" style="width:12%">Qty</th>
+        <th class="num" style="width:18%">Rate</th>
+        <th class="num" style="width:20%">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ item.description }}</td>
+        <td class="num">{{ item.quantity|floatformat:"-2" }}</td>
+        <td class="num">{{ item.unit_price|intcomma }}</td>
+        <td class="num">{{ item.amount|intcomma }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="4" style="color:#6B6A65">No line items.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <table class="totals">
+    <tr><td>Subtotal</td><td class="num">{{ invoice.subtotal|intcomma }}</td></tr>
+    {% if invoice.tax_rate %}
+    <tr><td>Tax ({{ invoice.tax_rate|floatformat:"-2" }}%)</td><td class="num">{{ invoice.tax_amount|intcomma }}</td></tr>
+    {% endif %}
+    {% if invoice.discount %}
+    <tr><td>Discount</td><td class="num">-{{ invoice.discount|intcomma }}</td></tr>
+    {% endif %}
+    <tr class="grand">
+      <td><span class="grand-label">{% if receipt %}Amount paid{% else %}Total due{% endif %} (KES)</span></td>
+      <td class="num"><span class="grand-amount">{{ invoice.total|intcomma }}</span></td>
+    </tr>
+  </table>
+
+  {% if receipt %}
+  <table class="summary-table">
+    <tr><td>Method</td><td class="num">{{ receipt.method }}</td></tr>
+    <tr><td>Transaction code</td><td class="num">{{ receipt.transaction_code }}</td></tr>
+    <tr><td>Amount charged</td><td class="num">{{ receipt.currency }} {{ receipt.amount|intcomma }}</td></tr>
+    <tr><td>Invoice value credited</td><td class="num">KES {{ receipt.amount_kes|intcomma }}</td></tr>
+    <tr><td>Date</td><td class="num">{{ receipt.paid_at|date:"d M Y, H:i" }}</td></tr>
+    <tr><td>Balance</td><td class="num">KES {{ receipt.balance|intcomma }}</td></tr>
+  </table>
+  {% endif %}
+
+  {% if invoice.notes %}<div class="notes">{{ invoice.notes }}</div>{% endif %}
+
+  <table class="layout bottom">
+    <tr>
+      <td class="sign-block">
+        {% if signature_uri %}<img class="sign-img" src="{{ signature_uri }}" alt="Signature">{% endif %}
+        <div class="sign-line">Authorised signature</div>
+        <div class="sign-name">{{ biz.business_name }}</div>
+      </td>
+      <td></td>
+    </tr>
+  </table>
+</div>

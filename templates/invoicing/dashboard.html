@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1 class="h3 serif mb-3">Dashboard</h1>
+
+<div class="row g-2 g-md-3 mb-4">
+  <div class="col-12 col-md-4">
+    <div class="card app-card stat p-3">
+      <div class="label">Paid</div>
+      <div class="stat-value">KES {{ totals.paid|intcomma }}</div>
+      <div class="small muted">{{ counts.paid }} invoice{{ counts.paid|pluralize }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4">
+    <div class="card app-card stat p-3">
+      <div class="label">Unpaid</div>
+      <div class="stat-value">KES {{ totals.unpaid|intcomma }}</div>
+      <div class="small muted">{{ counts.unpaid }} invoice{{ counts.unpaid|pluralize }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4">
+    <div class="card app-card stat p-3 stat-overdue">
+      <div class="label">Overdue</div>
+      <div class="stat-value">KES {{ totals.overdue|intcomma }}</div>
+      <div class="small muted">{{ counts.overdue }} invoice{{ counts.overdue|pluralize }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+  <h2 class="h5 mb-0">Recent invoices</h2>
+  <a class="btn btn-sm btn-clay" href="{% url 'invoice_create' %}">New invoice</a>
+</div>
+
+<div class="card app-card">
+  <ul class="list-group list-group-flush">
+    {% for inv in recent %}
+    <li class="list-group-item d-flex justify-content-between align-items-center">
+      <div>
+        <a class="fw-semibold" href="{% url 'invoice_detail' inv.pk %}">{{ inv.number|default:"Draft" }}</a>
+        <div class="small muted">{{ inv.client.name }} · due {{ inv.due_date|date:"d M Y" }}</div>
+      </div>
+      <div class="text-end">
+        <div>KES {{ inv.total|intcomma }}</div>
+        <span class="badge status-{{ inv.status }}">{{ inv.get_status_display }}</span>
+      </div>
+    </li>
+    {% empty %}
+    <li class="list-group-item muted">No invoices yet.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

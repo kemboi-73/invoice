@@ -1,0 +1,8 @@
+# Install as /etc/cron.d/billing (root-owned, mode 644).
+# Times are server local time (set the VPS to Africa/Nairobi with: sudo timedatectl set-timezone Africa/Nairobi).
+
+# Mark overdue invoices shortly after midnight.
+10 0 * * * billing /home/billing/app/.venv/bin/python /home/billing/app/manage.py sync_overdue >> /home/billing/logs/cron.log 2>&1
+
+# Daily backup at 02:30.
+30 2 * * * billing /home/billing/app/deploy/backup.sh >> /home/billing/logs/backup.log 2>&1

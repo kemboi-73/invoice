@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Clients{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 serif mb-0">Clients</h1>
+  <a class="btn btn-clay" href="{% url 'client_create' %}">New client</a>
+</div>
+<form class="mb-3" method="get">
+  <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search name, email or phone">
+</form>
+<div class="card app-card">
+  <ul class="list-group list-group-flush">
+    {% for c in clients %}
+    <li class="list-group-item d-flex justify-content-between align-items-center">
+      <div>
+        <div class="fw-semibold">{{ c.name }}</div>
+        <div class="small muted">{{ c.email|default:"" }} {{ c.phone }}</div>
+      </div>
+      <a class="btn btn-sm btn-outline-dark" href="{% url 'client_edit' c.pk %}">Edit</a>
+    </li>
+    {% empty %}
+    <li class="list-group-item muted">No clients yet.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

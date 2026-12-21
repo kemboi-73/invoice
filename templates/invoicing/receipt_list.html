@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Receipts{% endblock %}
+{% block content %}
+<h1 class="h3 serif mb-3">Receipts</h1>
+<form class="mb-3" method="get">
+  <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search receipt, invoice or client">
+</form>
+<div class="card app-card">
+  <ul class="list-group list-group-flush">
+    {% for r in receipts %}
+    <li class="list-group-item d-flex justify-content-between align-items-center">
+      <div>
+        <a class="fw-semibold" href="{% url 'receipt_pdf' r.pk %}" target="_blank">{{ r.number }}</a>
+        <div class="small muted">{{ r.invoice.number }} · {{ r.invoice.client.name }} · {{ r.paid_at|date:"d M Y" }} · {{ r.method }}</div>
+      </div>
+      <div>KES {{ r.amount_kes|intcomma }}</div>
+    </li>
+    {% empty %}
+    <li class="list-group-item muted">No receipts yet. A receipt is created when a payment is verified.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

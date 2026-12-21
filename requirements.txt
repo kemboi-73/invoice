@@ -1,0 +1,5 @@
+Django>=5.2,<6.0
+weasyprint>=62
+python-dotenv>=1.0
+requests>=2.32
+gunicorn>=23

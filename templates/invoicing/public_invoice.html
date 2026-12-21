@@ -1,0 +1,68 @@
+{% extends "public_base.html" %}
+{% load humanize %}
+{% block title %}Invoice {{ invoice.number }}{% endblock %}
+{% block content %}
+  <div class="d-flex justify-content-end mb-2">
+    <a class="btn btn-sm btn-outline-dark" href="{% url 'public_invoice_pdf' invoice.public_token %}">Download PDF</a>
+  </div>
+
+  {% include "invoicing/_document.html" with invoice=invoice items=items %}
+
+  {% if show_payment %}
+  <div class="pay-panel" id="pay">
+    <div class="d-flex justify-content-between align-items-baseline mb-3">
+      <div class="label mb-0">Amount due</div>
+      <div class="pay-amount">KES {{ invoice.total|intcomma }}</div>
+    </div>
+
+    {% if attempt %}
+    <div class="alert alert-warning py-2" id="pending-payment" data-status-url="{% url 'attempt_status' invoice.public_token attempt.pk %}">
+      Waiting for your payment to be confirmed. This updates automatically.
+      <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-reload>Refresh</button>
+    </div>
+    {% elif last_failed %}
+    <div class="alert alert-danger py-2">
+      The last payment did not complete{% if last_failed.failure_reason %} ({{ last_failed.failure_reason }}){% endif %}. You can try again.
+    </div>
+    {% endif %}
+
+    {% if payhero_enabled %}
+    <form method="post" action="{% url 'mpesa_start' invoice.public_token %}" class="mb-4">
+      {% csrf_token %}
+      <label class="form-label small mb-1" for="phone">M-Pesa phone number</label>
+      <input class="form-control form-control-lg mb-2" id="phone" name="phone" type="tel" inputmode="tel"
+             autocomplete="tel" placeholder="0712 345 678" value="{{ mpesa_phone }}" required>
+      <button class="btn btn-mpesa btn-lg w-100" type="submit" {% if attempt %}disabled{% endif %}>
+        <span class="logo-ph">M-Pesa logo</span> Pay KES {{ mpesa_amount|intcomma }} with M-Pesa
+      </button>
+      <div class="small muted mt-2">A prompt will appear on your phone. Enter your M-Pesa PIN to pay.</div>
+    </form>
+    {% endif %}
+
+    {% if paypal_enabled and usd %}
+    <form method="post" action="{% url 'paypal_start' invoice.public_token %}">
+      {% csrf_token %}
+      <div class="small mb-2">
+        You will pay <strong>USD {{ usd.amount }}</strong>.
+        Rate used: 1 USD = KES {{ usd.rate|floatformat:2 }}.
+      </div>
+      <button class="btn btn-paypal btn-lg w-100" type="submit">
+        <span class="logo-ph">PayPal logo</span> Pay USD {{ usd.amount }} with PayPal
+      </button>
+    </form>
+    {% endif %}
+
+    {% if not payhero_enabled and not paypal_enabled %}
+      <div class="alert alert-secondary mb-0">Online payment is not set up yet. Please contact the sender for payment details.</div>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="pay-panel text-center">
+    <div class="paid-label"><span>PAID</span></div>
+    <p class="mt-3 mb-3">Thank you. This invoice has been paid.</p>
+    {% if receipt %}
+      <a class="btn btn-dark btn-lg" href="{% url 'public_receipt_pdf' invoice.public_token %}">Download receipt</a>
+    {% endif %}
+  </div>
+  {% endif %}
+{% endblock %}

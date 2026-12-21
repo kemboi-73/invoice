@@ -1,0 +1,26 @@
+[Unit]
+Description=Billing app (Django + Gunicorn)
+After=network.target
+
+[Service]
+User=billing
+Group=www-data
+WorkingDirectory=/home/billing/app
+EnvironmentFile=/home/billing/app/.env
+ExecStartPre=/home/billing/app/.venv/bin/python manage.py migrate --noinput
+ExecStart=/home/billing/app/.venv/bin/gunicorn billing.wsgi:application \
+    --bind unix:/run/billing/gunicorn.sock \
+    --workers 3 \
+    --timeout 60 \
+    --access-logfile -
+RuntimeDirectory=billing
+RuntimeDirectoryMode=0750
+# Group www-data must be able to write the socket so Nginx can connect.
+UMask=0007
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

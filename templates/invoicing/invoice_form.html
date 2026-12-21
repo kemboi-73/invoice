@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}{% if invoice %}Edit {{ invoice.number }}{% else %}New invoice{% endif %}{% endblock %}
+{% block content %}
+<h1 class="h3 serif mb-3">{% if invoice and invoice.number %}Edit {{ invoice.number }}{% else %}New invoice{% endif %}</h1>
+
+{% if not form.client.field.queryset.exists %}
+  <div class="alert alert-warning">Add a client first. <a href="{% url 'client_create' %}">Create a client</a>.</div>
+{% endif %}
+
+<form method="post" novalidate id="invoice-form">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+
+  <div class="card app-card p-3 mb-3">
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="{{ form.client.id_for_label }}">Client</label>
+        {{ form.client }}
+        <div class="invalid-feedback d-block">{{ form.client.errors|join:" " }}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="{{ form.issue_date.id_for_label }}">Issue date</label>
+        {{ form.issue_date }}
+        <div class="text-danger small">{{ form.issue_date.errors|join:" " }}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="{{ form.due_date.id_for_label }}">Due date</label>
+        {{ form.due_date }}
+        <div class="text-danger small">{{ form.due_date.errors|join:" " }}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card app-card p-3 mb-3">
+    <h2 class="h6 mb-3">Line items</h2>
+    {{ formset.management_form }}
+    {% if formset.non_form_errors %}<div class="text-danger small mb-2">{{ formset.non_form_errors|join:" " }}</div>{% endif %}
+    <div id="line-items">
+      {% for item_form in formset %}
+      <div class="line-item border-bottom pb-3 mb-3" data-line>
+        {% for hidden in item_form.hidden_fields %}{{ hidden }}{% endfor %}
+        <div class="row g-2">
+          <div class="col-12 col-md-6">
+            <label class="form-label small">Description</label>
+            {{ item_form.description }}
+            <div class="text-danger small">{{ item_form.description.errors|join:" " }}</div>
+          </div>
+          <div class="col-4 col-md-2">
+            <label class="form-label small">Qty</label>
+            {{ item_form.quantity }}
+          </div>
+          <div class="col-8 col-md-3">
+            <label class="form-label small">Unit price (KES)</label>
+            {{ item_form.unit_price }}
+            <div class="text-danger small">{{ item_form.unit_price.errors|join:" " }}</div>
+          </div>
+          <div class="col-12 col-md-1 d-flex align-items-end">
+            {% if item_form.instance.pk or item_form.DELETE %}
+              <div class="form-check">
+                {{ item_form.DELETE }}
+                <label class="form-check-label small" for="{{ item_form.DELETE.id_for_label }}">Remove</label>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-dark" id="add-line">+ Add line</button>
+    <template id="empty-line">
+      <div class="line-item border-bottom pb-3 mb-3" data-line>
+        {% for hidden in formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+        <div class="row g-2">
+          <div class="col-12 col-md-6">
+            <label class="form-label small">Description</label>
+            {{ formset.empty_form.description }}
+          </div>
+          <div class="col-4 col-md-2">
+            <label class="form-label small">Qty</label>
+            {{ formset.empty_form.quantity }}
+          </div>
+          <div class="col-8 col-md-3">
+            <label class="form-label small">Unit price (KES)</label>
+            {{ formset.empty_form.unit_price }}
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <div class="card app-card p-3 mb-3">
+    <div class="row g-3">
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="{{ form.tax_rate.id_for_label }}">Tax %</label>
+        {{ form.tax_rate }}
+        <div class="text-danger small">{{ form.tax_rate.errors|join:" " }}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="{{ form.discount.id_for_label }}">Discount (KES)</label>
+        {{ form.discount }}
+        <div class="text-danger small">{{ form.discount.errors|join:" " }}</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="{{ form.notes.id_for_label }}">Notes (shown on invoice)</label>
+        {{ form.notes }}
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          {{ form.save_as_draft }}
+          <label class="form-check-label" for="{{ form.save_as_draft.id_for_label }}">{{ form.save_as_draft.label }}</label>
+        </div>
+        <div class="small muted">{{ form.save_as_draft.help_text }}</div>
+      </div>
+    </div>
+    <p class="small muted mt-3 mb-0">Totals are calculated automatically when you save.</p>
+  </div>
+
+  <div class="d-flex gap-2">
+    <button class="btn btn-dark btn-lg flex-fill" type="submit">Save invoice</button>
+    <a class="btn btn-outline-dark btn-lg" href="{% if invoice and invoice.pk %}{% url 'invoice_detail' invoice.pk %}{% else %}{% url 'invoice_list' %}{% endif %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
+{% block extra_js %}{% endblock %}

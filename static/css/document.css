@@ -1,0 +1,235 @@
+/* Shared invoice/receipt styling. Used by the A4 PDF (WeasyPrint) and the public web page.
+   Tables are used for layout because WeasyPrint handles them reliably. */
+
+@page {
+  size: A4;
+  margin: 14mm 16mm 16mm 16mm;
+}
+
+:root {
+  --cream: #FAF9F5;
+  --ink: #141413;
+  --clay: #D97757;
+  --beige: #F3EDE0;
+  --muted: #6B6A65;
+  --rule: #E4E1D8;
+}
+
+.doc-body {
+  background: var(--cream);
+  color: var(--ink);
+  font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+  font-size: 10pt;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.doc {
+  width: 100%;
+}
+
+table.layout {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+table.layout td {
+  vertical-align: top;
+  padding: 0;
+}
+
+.biz-name {
+  font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+  font-size: 16pt;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.biz-meta {
+  font-size: 8.5pt;
+  color: var(--ink);
+  opacity: 0.8;
+}
+
+.doc-title {
+  font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+  font-size: 38pt;
+  font-weight: 400;
+  text-align: right;
+  line-height: 1;
+  margin: 0;
+}
+
+.doc-number {
+  text-align: right;
+  font-size: 10.5pt;
+  letter-spacing: 0.04em;
+  margin-top: 6px;
+}
+
+.paid-label {
+  text-align: right;
+  margin-top: 10px;
+}
+
+.paid-label span {
+  display: inline-block;
+  font-family: "Source Serif 4", Georgia, serif;
+  color: var(--clay);
+  border: 1.5px solid var(--clay);
+  border-radius: 4px;
+  padding: 2px 12px;
+  letter-spacing: 0.25em;
+  font-size: 16pt;
+}
+
+.clay-bar {
+  width: 56px;
+  height: 4px;
+  background: var(--clay);
+  margin: 16px 0 22px;
+}
+
+.label {
+  font-size: 7pt;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.value {
+  font-size: 10pt;
+}
+
+.logo {
+  max-height: 52px;
+  max-width: 160px;
+  margin-top: 10px;
+}
+
+table.items {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 26px;
+}
+
+table.items th {
+  text-align: left;
+  font-size: 7pt;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--ink);
+}
+
+table.items td {
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 9.5pt;
+  vertical-align: top;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+table.totals {
+  width: 48%;
+  margin-left: auto;
+  margin-top: 16px;
+  border-collapse: collapse;
+}
+
+table.totals td {
+  padding: 4px 0;
+  font-size: 9.5pt;
+}
+
+table.totals td.num {
+  padding-left: 12px;
+}
+
+table.totals tr.grand td {
+  border-top: 1px solid var(--ink);
+  padding-top: 10px;
+}
+
+.grand-label {
+  font-size: 8pt;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.grand-amount {
+  font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+  font-size: 26pt;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.summary-table {
+  width: 100%;
+  margin-top: 22px;
+  border-collapse: collapse;
+}
+
+.summary-table td {
+  padding: 5px 0;
+  font-size: 9.5pt;
+  border-bottom: 1px solid var(--rule);
+}
+
+.notes {
+  margin-top: 22px;
+  font-size: 8.5pt;
+  color: #4A4945;
+  white-space: pre-line;
+}
+
+table.bottom {
+  margin-top: 36px;
+}
+
+.sign-block {
+  width: 50%;
+}
+
+.sign-img {
+  max-height: 56px;
+  max-width: 180px;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.sign-line {
+  border-top: 1px solid var(--ink);
+  padding-top: 4px;
+  font-size: 8.5pt;
+}
+
+.sign-name {
+  font-size: 8pt;
+  color: var(--muted);
+}
+
+/* Web-only: the payment panel. WeasyPrint ignores media queries, so these never reach the PDF. */
+.pay-panel {
+  background: var(--beige);
+  border-radius: 18px;
+  padding: 20px;
+  margin-top: 28px;
+}
+
+@media screen and (max-width: 600px) {
+  .doc-title { font-size: 28pt; }
+  table.layout.stack td { display: block; width: 100%; padding-bottom: 14px; }
+  table.layout.stack td.title-col { text-align: left; }
+  .doc-title, .doc-number, .paid-label { text-align: left; }
+  table.totals { width: 100%; }
+  .sign-block { width: 100%; }
+  table.items td, table.items th { padding: 8px 4px; font-size: 9pt; }
+}

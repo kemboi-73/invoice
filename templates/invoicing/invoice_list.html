@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Invoices{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 serif mb-0">Invoices</h1>
+  <a class="btn btn-clay" href="{% url 'invoice_create' %}">New</a>
+</div>
+
+<form class="row g-2 mb-3" method="get">
+  <div class="col-12 col-sm-7">
+    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search number or client">
+  </div>
+  <div class="col-8 col-sm-3">
+    <select class="form-select" name="status">
+      <option value="">All statuses</option>
+      {% for value, label in statuses %}
+        <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-4 col-sm-2">
+    <button class="btn btn-outline-dark w-100" type="submit">Filter</button>
+  </div>
+</form>
+
+<div class="card app-card">
+  <ul class="list-group list-group-flush">
+    {% for inv in invoices %}
+    <li class="list-group-item d-flex justify-content-between align-items-center">
+      <div>
+        <a class="fw-semibold" href="{% url 'invoice_detail' inv.pk %}">{{ inv.number|default:"Draft" }}</a>
+        <div class="small muted">{{ inv.client.name }} · {{ inv.issue_date|date:"d M Y" }}</div>
+      </div>
+      <div class="text-end">
+        <div>KES {{ inv.total|intcomma }}</div>
+        <span class="badge status-{{ inv.status }}">{{ inv.get_status_display }}</span>
+      </div>
+    </li>
+    {% empty %}
+    <li class="list-group-item muted">No invoices match.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}
