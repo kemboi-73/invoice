@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -16,6 +17,36 @@ from . import documents
 from .forms import BusinessSettingsForm, ClientForm, InvoiceForm, LineItemFormSet
 from .models import BusinessSettings, Client, Invoice, Receipt
 from .utils import mailto_url, whatsapp_url
+
+
+def _error_page(title, message, status):
+    """Friendly error page. Renders without the request context, so it works even if the database is down."""
+    html = render_to_string("errors/message.html", {"title": title, "message": message})
+    return HttpResponse(html, status=status)
+
+
+def csrf_failure(request, reason=""):
+    return _error_page(
+        "This form has expired",
+        "Your session or the payment form timed out. Go back, reload the page and try again.",
+        403,
+    )
+
+
+def permission_denied(request, exception=None):
+    return _error_page("Not allowed", "You do not have permission to do that.", 403)
+
+
+def page_not_found(request, exception=None):
+    return _error_page("Page not found", "The page you are looking for does not exist or has moved.", 404)
+
+
+def server_error(request):
+    return _error_page(
+        "Something went wrong",
+        "We hit a problem on our side. Please try again in a minute. If it keeps happening, contact the sender.",
+        500,
+    )
 
 
 def _pdf_response(pdf_bytes, filename):

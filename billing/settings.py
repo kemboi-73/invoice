@@ -114,7 +114,9 @@ SECURE_SSL_REDIRECT = not DEBUG
 SECURE_HSTS_SECONDS = 0 if DEBUG else 3600
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+# Keep the Referer header for same-origin requests: Django's HTTPS CSRF check needs it.
 SECURE_REFERRER_POLICY = "same-origin"
+CSRF_FAILURE_VIEW = "invoicing.views.csrf_failure"
 
 # Email: console backend when no SMTP host is configured (development).
 if env("EMAIL_HOST"):

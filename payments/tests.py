@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import Client as TestClient, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -327,6 +327,50 @@ class ReceiptEmailTests(PaymentTestBase):
         self.assertIsNotNone(receipt.email_sent_at)
         services.send_receipt_email(receipt.pk)
         self.assertEqual(len(mail.outbox), 1)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, CSRF_COOKIE_SECURE=True)
+class HttpsCsrfTests(PaymentTestBase):
+    """Regression: over HTTPS a POST needs an Origin or Referer header. no-referrer removed the Referer."""
+
+    def setUp(self):
+        super().setUp()
+        # enforce_csrf_checks must be set on the client; passing it to post() is silently ignored.
+        self.client = TestClient(enforce_csrf_checks=True)
+
+    def _token_and_url(self):
+        url = reverse("public_invoice", args=[self.invoice.public_token])
+        page = self.client.get(url, secure=True)
+        token = page.cookies["csrftoken"].value if "csrftoken" in page.cookies else self.client.cookies["csrftoken"].value
+        return url, token
+
+    def test_pay_post_over_https_with_referer_is_accepted(self):
+        url, token = self._token_and_url()
+        resp = self.client.post(reverse("mpesa_start", args=[self.invoice.public_token]),
+                                {"phone": "12", "csrfmiddlewaretoken": token},
+                                secure=True, HTTP_REFERER="https://testserver" + url)
+        self.assertEqual(resp.status_code, 302)  # bad phone -> redirect back with a message, not a 403
+
+    def test_pay_post_without_referer_shows_custom_page(self):
+        _, token = self._token_and_url()
+        resp = self.client.post(reverse("mpesa_start", args=[self.invoice.public_token]),
+                                {"phone": "0712345678", "csrfmiddlewaretoken": token},
+                                secure=True)
+        self.assertEqual(resp.status_code, 403)
+        self.assertContains(resp, "This form has expired", status_code=403)
+        self.assertNotContains(resp, "CSRF verification failed", status_code=403)
+
+    def test_public_page_does_not_suppress_referer(self):
+        url = reverse("public_invoice", args=[self.invoice.public_token])
+        self.assertNotContains(self.client.get(url), "no-referrer")
+
+
+class ErrorPageTests(PaymentTestBase):
+    def test_unknown_page_gets_custom_404(self):
+        resp = self.client.get("/no/such/page/")
+        self.assertEqual(resp.status_code, 404)
+        self.assertContains(resp, "Page not found", status_code=404)
+        self.assertNotContains(resp, "Not Found", status_code=404)
 
 
 class SecurityHeaderTests(TestCase):
