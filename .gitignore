@@ -7,3 +7,5 @@ media/
 staticfiles/
 *.sqlite3
 *.log
+# Brand logos are kept off the public repo. Copy them to the server by hand (see README).
+static/img/
