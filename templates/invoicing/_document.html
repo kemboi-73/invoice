@@ -90,7 +90,7 @@
   {% if receipt %}
   <table class="summary-table">
     <tr><td>Method</td><td class="num">{{ receipt.method }}</td></tr>
-    <tr><td>Transaction code</td><td class="num">{{ receipt.transaction_code }}</td></tr>
+    <tr><td>M-Pesa transaction code</td><td class="num">{{ receipt.transaction_code|default:"Not provided" }}</td></tr>
     <tr><td>Amount charged</td><td class="num">{{ receipt.currency }} {{ receipt.amount|intcomma }}</td></tr>
     <tr><td>Invoice value credited</td><td class="num">KES {{ receipt.amount_kes|intcomma }}</td></tr>
     <tr><td>Date</td><td class="num">{{ receipt.paid_at|date:"d M Y, H:i" }}</td></tr>

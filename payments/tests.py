@@ -1,4 +1,4 @@
-import json
+﻿import json
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
@@ -113,7 +113,7 @@ class MpesaTests(PaymentTestBase):
     def test_success_creates_one_receipt_and_marks_paid(self):
         attempt, _ = self.start_mpesa()
         status = {"success": True, "status": "SUCCESS", "amount": 1500, "external_reference": attempt.external_reference,
-                  "mpesa_receipt_number": "QWE123RTY"}
+                  "mpesa_receipt_number": "QWE123RTYZ"}
         with self.status_says(status):
             self.callback(attempt)
             self.callback(attempt)  # duplicate callback
@@ -124,7 +124,7 @@ class MpesaTests(PaymentTestBase):
         self.assertEqual(Receipt.objects.count(), 1)
         receipt = Receipt.objects.get()
         self.assertEqual(receipt.number, "RCT-0001")
-        self.assertEqual(receipt.transaction_code, "QWE123RTY")
+        self.assertEqual(receipt.transaction_code, "QWE123RTYZ")
         self.assertEqual(receipt.amount, Decimal("1500"))
         self.assertEqual(receipt.balance, Decimal("0.00"))
         self.assertEqual(receipt.method, "M-Pesa")
@@ -308,6 +308,26 @@ class PayPalTests(PaymentTestBase):
         biz.save()
         with self.assertRaises(services.PaymentError):
             services.start_paypal(self.invoice)
+
+
+class MpesaCodeTests(TestCase):
+    def test_receipt_code_is_the_mpesa_code_not_payhero_reference(self):
+        from payments.services import extract_mpesa_code
+        raw = {"status": "SUCCESS", "reference": "E8UWT7CLUW", "external_reference": "a" * 32,
+               "mpesa_receipt_number": "QWE123RTYZ"}
+        self.assertEqual(extract_mpesa_code(raw), "QWE123RTYZ")
+
+    def test_payhero_reference_alone_is_not_used(self):
+        from payments.services import extract_mpesa_code
+        self.assertEqual(extract_mpesa_code({"status": "SUCCESS", "reference": "E8UWT7CLUW"}), "")
+
+    def test_long_random_codes_are_ignored(self):
+        from payments.services import extract_mpesa_code
+        self.assertEqual(extract_mpesa_code({"CheckoutRequestID": "ws_CO_15012024164321519708344109"}), "")
+
+    def test_unknown_field_name_with_a_mpesa_shaped_value_is_found(self):
+        from payments.services import extract_mpesa_code
+        self.assertEqual(extract_mpesa_code({"some_new_field": "QJD1ABC2XY"}), "QJD1ABC2XY")
 
 
 class ReceiptEmailTests(PaymentTestBase):

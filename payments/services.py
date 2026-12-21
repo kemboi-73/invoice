@@ -8,6 +8,7 @@ Rules enforced here:
 """
 
 import logging
+import re
 from datetime import timedelta
 from decimal import ROUND_CEILING, Decimal
 
@@ -28,6 +29,28 @@ logger = logging.getLogger("payments")
 
 # A pending M-Pesa prompt that is still unconfirmed after this long is treated as timed out, so the client can retry.
 MPESA_TIMEOUT = timedelta(minutes=10)
+
+# M-Pesa receipt codes are 10 uppercase letters and digits, e.g. QWE123RTY.
+MPESA_CODE_RE = re.compile(r"^[A-Z0-9]{10}$")
+# PayHero's own reference uses the same shape, so it is never used as the M-Pesa code.
+NOT_A_RECEIPT_KEYS = {"reference", "external_reference", "CheckoutRequestID", "MerchantRequestID"}
+PREFERRED_CODE_KEYS = ("mpesa_receipt_number", "mpesa_receipt", "receipt_number", "mpesa_code", "transaction_code")
+
+
+def extract_mpesa_code(raw):
+    """Return the M-Pesa receipt code from a PayHero response, or "" if it is not there."""
+    if not isinstance(raw, dict):
+        return ""
+    for key in PREFERRED_CODE_KEYS:
+        value = raw.get(key)
+        if isinstance(value, str) and MPESA_CODE_RE.match(value.strip().upper()):
+            return value.strip().upper()
+    for key, value in raw.items():
+        if key in NOT_A_RECEIPT_KEYS:
+            continue
+        if isinstance(value, str) and MPESA_CODE_RE.match(value.strip().upper()):
+            return value.strip().upper()
+    return ""
 OPEN_STATUSES = (Invoice.Status.UNPAID, Invoice.Status.OVERDUE)
 
 
@@ -174,8 +197,11 @@ def check_mpesa(attempt):
         if paid < attempt.amount:
             _mark_failed(attempt, f"Paid KES {paid} but KES {attempt.amount} was due", raw=data)
             return attempt
-        code = data.get("mpesa_receipt_number") or data.get("transaction_code") or attempt.provider_reference
-        finalize_payment(attempt.pk, amount_charged=paid, currency="KES", transaction_code=str(code), raw=data)
+        code = extract_mpesa_code(data)
+        if not code:
+            logger.warning("PayHero SUCCESS for %s has no M-Pesa receipt code; receipt will say 'Not provided'",
+                           attempt.external_reference)
+        finalize_payment(attempt.pk, amount_charged=paid, currency="KES", transaction_code=code, raw=data)
         attempt.refresh_from_db()
     elif status in ("FAILED", "CANCELLED", "CANCELED", "REVERSED"):
         if attempt.status == PaymentAttempt.Status.PENDING:
