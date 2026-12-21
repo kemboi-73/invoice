@@ -2,14 +2,18 @@
 {% load humanize %}
 {% block title %}Invoice {{ invoice.number }}{% endblock %}
 {% block content %}
-  <div class="d-flex justify-content-end mb-2">
+  <div class="public-actions">
+    <span>Invoice {{ invoice.number }}</span>
     <a class="btn btn-sm btn-outline-dark" href="{% url 'public_invoice_pdf' invoice.public_token %}">Download PDF</a>
   </div>
 
   {% include "invoicing/_document.html" with invoice=invoice items=items %}
 
   {% if show_payment %}
-  <div class="pay-panel" id="pay">
+  <div class="pay-panel mt-4" id="pay">
+    <h2 class="pay-title">Pay this invoice</h2>
+    <p class="pay-sub">Choose how you would like to pay. The page updates automatically once payment is confirmed.</p>
+
     <div class="d-flex justify-content-between align-items-baseline mb-3">
       <div class="label mb-0">Amount due</div>
       <div class="pay-amount">KES {{ invoice.total|intcomma }}</div>
@@ -33,13 +37,14 @@
       <input class="form-control form-control-lg mb-2" id="phone" name="phone" type="tel" inputmode="tel"
              autocomplete="tel" placeholder="0712 345 678" value="{{ mpesa_phone }}" required>
       <button class="btn btn-mpesa btn-lg w-100" type="submit" {% if attempt %}disabled{% endif %}>
-        <span class="logo-ph">M-Pesa logo</span> Pay KES {{ mpesa_amount|intcomma }} with M-Pesa
+        <span class="btn-inner">{% if mpesa_logo_url %}<img class="brand-logo" src="{{ mpesa_logo_url }}" alt="M-PESA">{% else %}<span class="logo-ph">M-Pesa logo</span>{% endif %}<span class="btn-text">Pay KES {{ mpesa_amount|intcomma }} with <span class="nowrap">M-Pesa</span></span></span>
       </button>
       <div class="small muted mt-2">A prompt will appear on your phone. Enter your M-Pesa PIN to pay.</div>
     </form>
     {% endif %}
 
     {% if paypal_enabled and usd %}
+    {% if payhero_enabled %}<div class="pay-or">or</div>{% endif %}
     <form method="post" action="{% url 'paypal_start' invoice.public_token %}">
       {% csrf_token %}
       <div class="small mb-2">
@@ -47,7 +52,7 @@
         Rate used: 1 USD = KES {{ usd.rate|floatformat:2 }}.
       </div>
       <button class="btn btn-paypal btn-lg w-100" type="submit">
-        <span class="logo-ph">PayPal logo</span> Pay USD {{ usd.amount }} with PayPal
+        <span class="btn-inner">{% if paypal_logo_url %}<img class="brand-logo" src="{{ paypal_logo_url }}" alt="PayPal">{% else %}<span class="logo-ph">PayPal logo</span>{% endif %}<span class="btn-text">Pay USD {{ usd.amount }} with PayPal</span></span>
       </button>
     </form>
     {% endif %}

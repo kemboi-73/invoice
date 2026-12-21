@@ -100,11 +100,17 @@ Before going live, confirm the field names in the real responses. The code expec
 
 ## Brand logos
 
-M-Pesa and PayPal logos are shown as **labelled placeholders** (`.logo-ph` in `static/css/app.css`). Replace them by following each brand's usage rules:
-- PayPal: https://www.paypal.com/us/brand/ (brand centre)
-- M-Pesa: Safaricom's M-Pesa brand guidelines
+The payment buttons show the official M-Pesa and PayPal logos when their files are in `static/img/`. Otherwise they show a labelled placeholder. The files used are:
+- `static/img/mpesa-trimmed.png` (preferred), `static/img/mpesa.png` or `static/img/mpesa.svg`
+- `static/img/paypal.png` or `static/img/paypal.svg`
 
-Put the approved files in `static/img/` and replace the `<span class="logo-ph">…</span>` elements in `templates/invoicing/public_invoice.html`.
+`mpesa-trimmed.png` is the M-PESA file with its white margin cropped off, so the wordmark is readable at button size. To regenerate it from a new `mpesa.png`, crop the margin in an image editor, or delete `mpesa-trimmed.png` so the uncropped file is used.
+
+Before going live, check each brand's rules yourself. I haven't confirmed the minimum size, clear space, or whether either logo may appear on invoices:
+- PayPal: https://paypal.com/uk/webapps/mpp/logo-center (and PayPal's current merchant toolkit)
+- M-Pesa: Safaricom's brand toolkit, https://www.safaricom.co.ke/about/brand-toolkit (the M-PESA mark belongs to Safaricom; confirm you may use it on invoices)
+
+After adding files on the VPS, run `collectstatic` and restart the app.
 
 ---
 

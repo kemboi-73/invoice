@@ -217,6 +217,19 @@ class PublicPageTests(InvoiceTestBase):
         self.assertContains(resp, "INV-0001")
         self.assertContains(resp, "Amount due")
 
+    def test_brand_logo_placeholder_until_official_file_exists(self):
+        from unittest import mock
+        inv = self.make_invoice()
+        url = reverse("public_invoice", args=[inv.public_token])
+        with mock.patch("invoicing.context_processors.finders.find", return_value=None):
+            resp = self.client.get(url)
+        self.assertContains(resp, "M-Pesa logo")
+        with mock.patch("invoicing.context_processors.finders.find", return_value="/x/mpesa.svg"):
+            resp = self.client.get(url)
+        self.assertContains(resp, 'class="brand-logo"')
+        self.assertContains(resp, "img/mpesa-trimmed.png")
+        self.assertNotContains(resp, '<span class="logo-ph">M-Pesa logo</span>')
+
     def test_unknown_token_is_404(self):
         self.make_invoice()
         resp = self.client.get(reverse("public_invoice", args=["not-a-real-token"]))

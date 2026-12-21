@@ -12,7 +12,7 @@
   <link href="{% static 'css/document.css' %}" rel="stylesheet">
   <link href="{% static 'css/app.css' %}" rel="stylesheet">
 </head>
-<body class="doc-body">
+<body class="public-body">
 <main class="public-wrap">
   {% for message in messages %}
     <div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% else %}alert-info{% endif %} py-2">{{ message }}</div>
