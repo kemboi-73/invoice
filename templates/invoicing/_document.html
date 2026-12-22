@@ -16,6 +16,7 @@
         {% if receipt %}
           <div class="doc-title">Receipt</div>
           <div class="doc-number">{{ receipt.number }}</div>
+          <div class="small muted">For invoice {{ invoice.number }}</div>
           <div class="paid-label"><span>{% if receipt.balance > 0 %}PART PAID{% else %}PAID{% endif %}</span></div>
         {% else %}
           <div class="doc-title">Invoice</div>

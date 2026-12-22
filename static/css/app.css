@@ -275,3 +275,18 @@ body.app-body, body.doc-body {
 .pay-btn .logo-ph { font-weight: 600; }
 .paypal-box { background: #fff; border: 1px solid #e6e2d8; border-radius: 10px; padding: 1rem; }
 #paypal-email { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95rem; }
+
+/* Compact payment block: no banner, small fields and buttons aligned left */
+.pay-compact { border-top: 1px solid #e6e2d8; padding-top: 1rem; max-width: 420px; }
+.pay-compact .pay-amount { font-size: 1.25rem; }
+.pay-fields { display: flex; gap: .5rem; flex-wrap: wrap; }
+.pay-fields .form-control { width: auto; flex: 1 1 140px; max-width: 200px; }
+.pay-help { margin-top: .3rem; }
+.pay-buttons { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+.btn-mpesa-sm, .btn-paypal-sm { display: inline-flex; align-items: center; justify-content: center; height: 36px; min-width: 120px; padding: 0 .85rem; border-radius: 8px; font-size: .9rem; }
+.btn-mpesa-sm { background: #141413; border: 1px solid #141413; color: #FAF9F5; }
+.btn-mpesa-sm:hover:not(:disabled) { background: #2b2b29; color: #FAF9F5; }
+.btn-paypal-sm { background: transparent; border: 1px solid #141413; color: #141413; }
+.btn-paypal-sm:hover { background: #141413; color: #FAF9F5; }
+.btn-mpesa-sm .brand-logo, .btn-paypal-sm .brand-logo { height: 16px; padding: 2px 5px; border-radius: 3px; }
+.pay-compact .paypal-box { max-width: 420px; }
