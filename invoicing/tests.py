@@ -39,6 +39,25 @@ class InvoiceTestBase(TestCase):
         inv.refresh_from_db()
         return inv
 
+    def pay(self, inv, amount=None):
+        """Record a verified payment the way the payment service does: one receipt, then re-derive the status."""
+        from payments.models import PaymentAttempt
+        from invoicing.models import Receipt
+        amount = inv.balance_due if amount is None else Decimal(amount)
+        balance_after = max(inv.balance_due - amount, Decimal("0"))  # computed before this receipt exists
+        attempt = PaymentAttempt.objects.create(
+            invoice=inv, method="mpesa", status="succeeded", currency="KES",
+            amount=amount, kes_amount=amount, transaction_code="TRD2W8SH4",
+        )
+        receipt = Receipt.objects.create(
+            invoice=inv, attempt=attempt, amount=amount, currency="KES", amount_kes=amount,
+            balance=balance_after, method="M-Pesa",
+            transaction_code="TRD2W8SH4", paid_at=timezone.now(),
+        )
+        inv.recompute_status()
+        inv.refresh_from_db()
+        return receipt
+
 
 class InvoiceModelTests(InvoiceTestBase):
     def test_numbers_are_sequential(self):
@@ -59,7 +78,7 @@ class InvoiceModelTests(InvoiceTestBase):
 
     def test_paid_invoice_is_locked(self):
         inv = self.make_invoice()
-        inv.mark_paid()
+        self.pay(inv)
         inv.refresh_from_db()
         inv.notes = "tamper"
         with self.assertRaises(ValidationError):
@@ -150,7 +169,7 @@ class OwnerViewTests(InvoiceTestBase):
 
     def test_paid_invoice_edit_is_refused(self):
         inv = self.make_invoice()
-        inv.mark_paid()
+        self.pay(inv)
         resp = self.client.get(reverse("invoice_edit", args=[inv.pk]), follow=True)
         self.assertContains(resp, "Paid invoices cannot be edited.")
         resp = self.client.post(reverse("invoice_edit", args=[inv.pk]), {"client": self.client_obj.pk})
@@ -161,7 +180,7 @@ class OwnerViewTests(InvoiceTestBase):
     def test_dashboard_totals(self):
         self.make_invoice(lines=(("A", "1", "100"),))  # unpaid 100
         paid = self.make_invoice(lines=(("B", "1", "250"),))
-        paid.mark_paid()
+        self.pay(paid)
         self.make_invoice(lines=(("C", "1", "40"),), due_days=-5)  # overdue 40
         resp = self.client.get(reverse("dashboard"))
         self.assertEqual(resp.context["totals"]["paid"], Decimal("250.00"))
@@ -223,11 +242,11 @@ class OwnerViewTests(InvoiceTestBase):
         self.client.post(url, {"transaction_id": "PP-ABC123", "amount": "10.00"})
         inv.refresh_from_db()
         self.assertEqual(inv.status, Invoice.Status.PAID)
-        self.assertEqual(inv.receipt.currency, "USD")
-        self.assertEqual(inv.receipt.transaction_code, "PP-ABC123")
+        self.assertEqual(inv.receipts.get().currency, "USD")
+        self.assertEqual(inv.receipts.get().transaction_code, "PP-ABC123")
         # The same PayPal transaction must not create a second receipt.
         self.client.post(url, {"transaction_id": "PP-ABC123", "amount": "10.00"})
-        self.assertEqual(inv.receipt.__class__.objects.filter(invoice=inv).count(), 1)
+        self.assertEqual(inv.receipts.count(), 1)
 
     def test_recording_paypal_rejects_bad_amount(self):
         inv = self.make_invoice()
@@ -243,7 +262,7 @@ class PublicPageTests(InvoiceTestBase):
         resp = self.client.get(reverse("public_invoice", args=[inv.public_token]))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "INV-0001")
-        self.assertContains(resp, "Amount due")
+        self.assertContains(resp, "Balance due")
 
     def test_brand_logo_placeholder_until_official_file_exists(self):
         from unittest import mock
@@ -283,7 +302,7 @@ class PublicPageTests(InvoiceTestBase):
 
     def test_paid_page_hides_payment_and_offers_receipt(self):
         inv = self.make_invoice()
-        inv.mark_paid()
+        self.pay(inv)
         resp = self.client.get(reverse("public_invoice", args=[inv.public_token]))
         self.assertContains(resp, "Thank you. This invoice has been paid.")
         self.assertNotContains(resp, 'name="phone"')
@@ -307,17 +326,11 @@ class DocumentTests(InvoiceTestBase):
         self.assertIn("3,430.00", html)  # 3000 + 16% tax - 50 discount... rendered with intcomma
         self.assertIn("Authorised signature", html)
 
-        attempt = PaymentAttempt.objects.create(invoice=inv, method=PaymentAttempt.Method.MPESA, currency="KES",
-                                                amount=Decimal("3430"), kes_amount=inv.total)
-        inv.mark_paid()
-        from invoicing.models import Receipt
-        receipt = Receipt.objects.create(invoice=inv, attempt=attempt, amount=Decimal("3430"), currency="KES",
-                                         amount_kes=inv.total, balance=Decimal("0"), method="M-Pesa",
-                                         transaction_code="QWE1", paid_at=timezone.now())
+        receipt = self.pay(inv)
         html = render_to_string("invoicing/_document.html", documents.receipt_context(receipt))
         self.assertIn("RCT-0001", html)
         self.assertIn("PAID", html)
-        self.assertIn("QWE1", html)
+        self.assertIn("TRD2W8SH4", html)
 
     def test_pdf_is_produced_when_weasyprint_is_available(self):
         try:
@@ -337,3 +350,51 @@ class BusinessSettingsTests(TestCase):
         self.assertEqual(a.pk, 1)
         self.assertEqual(b.pk, 1)
         self.assertEqual(BusinessSettings.objects.count(), 1)
+
+
+@override_settings(**TEST_OVERRIDES)
+class PartialPaymentTests(InvoiceTestBase):
+    def test_partial_payments_add_up_then_mark_paid(self):
+        inv = self.make_invoice(lines=(("Website", "1", "1000"),))  # total 1000
+        self.pay(inv, "400")
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.PARTIAL)
+        self.assertEqual(inv.balance_due, Decimal("600.00"))
+        self.assertEqual(inv.receipts.count(), 1)
+        self.pay(inv, "600")
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.PAID)
+        self.assertEqual(inv.balance_due, Decimal("0.00"))
+        self.assertEqual(inv.receipts.count(), 2)
+        self.assertIsNotNone(inv.paid_at)
+
+    def test_each_receipt_records_the_balance_left(self):
+        inv = self.make_invoice(lines=(("Website", "1", "1000"),))
+        first = self.pay(inv, "250")
+        second = self.pay(inv, "250")
+        self.assertEqual(first.balance, Decimal("750.00"))
+        self.assertEqual(second.balance, Decimal("500.00"))
+        self.assertNotEqual(first.number, second.number)
+
+    def test_part_paid_invoice_is_locked_against_edits(self):
+        inv = self.make_invoice(lines=(("Website", "1", "1000"),))
+        self.pay(inv, "100")
+        inv.refresh_from_db()
+        self.assertTrue(inv.is_locked())
+        inv.notes = "changed"
+        with self.assertRaises(ValidationError):
+            inv.save()
+
+    def test_overdue_part_paid_invoice_stays_part_paid_when_due_date_moves_back(self):
+        inv = self.make_invoice(lines=(("Website", "1", "1000"),), due_days=-5)
+        Invoice.objects.sync_overdue()
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.OVERDUE)
+        self.pay(inv, "100")
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.OVERDUE)  # still past due with money owed
+        Invoice.objects.filter(pk=inv.pk).update(due_date=timezone.localdate() + timedelta(days=3))
+        inv.refresh_from_db()
+        Invoice.objects.sync_overdue()
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.PARTIAL)

@@ -65,6 +65,7 @@ body.app-body, body.doc-body {
 
 .badge.status-draft { background: #E4E1D8; color: #141413; }
 .badge.status-unpaid { background: #F3EDE0; color: #141413; border: 1px solid #D9CDB5; }
+.badge.status-partial { background: #FBEFE9; color: #8A4A32; border: 1px solid #E9C4B2; }
 .badge.status-paid { background: #141413; color: #FAF9F5; }
 .badge.status-overdue { background: #D97757; color: #fff; }
 

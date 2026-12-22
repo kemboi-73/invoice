@@ -14,10 +14,25 @@
     <h2 class="pay-title">Pay this invoice</h2>
     <p class="pay-sub">Choose how you would like to pay. The page updates automatically once payment is confirmed.</p>
 
-    <div class="d-flex justify-content-between align-items-baseline mb-3">
-      <div class="label mb-0">Amount due</div>
-      <div class="pay-amount">KES {{ invoice.total|intcomma }}</div>
+    <div class="d-flex justify-content-between align-items-baseline mb-1">
+      <div class="label mb-0">Balance due</div>
+      <div class="pay-amount">KES {{ balance_due|intcomma }}</div>
     </div>
+    {% if paid_to_date > 0 %}
+    <div class="d-flex justify-content-between small muted mb-3">
+      <span>Invoice total KES {{ invoice.total|intcomma }}</span>
+      <span>Paid so far KES {{ paid_to_date|intcomma }}</span>
+    </div>
+    {% else %}
+    <div class="mb-3"></div>
+    {% endif %}
+    {% if receipts %}
+    <div class="small mb-3">
+      {% for r in receipts %}
+        <a href="{% url 'public_receipt_pdf' invoice.public_token r.pk %}" class="me-3">Receipt {{ r.number }} (KES {{ r.amount_kes|intcomma }})</a>
+      {% endfor %}
+    </div>
+    {% endif %}
 
     {% if attempt %}
     <div class="alert alert-warning py-2" id="pending-payment" data-status-url="{% url 'attempt_status' invoice.public_token attempt.pk %}">
@@ -35,6 +50,10 @@
       <div class="pay-with">Pay with</div>
       <form method="post" action="{% url 'mpesa_start' invoice.public_token %}">
         {% csrf_token %}
+        <label class="form-label small mb-1" for="mpesa-amount">Amount to pay (KES)</label>
+        <input class="form-control form-control-lg mb-2" id="mpesa-amount" name="amount" type="text" inputmode="numeric"
+               value="{{ mpesa_amount|floatformat:0 }}" required>
+        <div class="small muted mb-2">Up to KES {{ mpesa_amount|floatformat:0|intcomma }}. Pay less if you want to pay part of the balance now.</div>
         {% if mpesa_needs_phone %}
         <label class="form-label small mb-1" for="phone">Your M-Pesa phone number</label>
         <input class="form-control form-control-lg mb-2" id="phone" name="phone" type="tel" inputmode="tel"
@@ -46,7 +65,7 @@
           {% if mpesa_logo_url %}<img class="brand-logo" src="{{ mpesa_logo_url }}" alt="Lipa na M-Pesa">{% else %}<span class="logo-ph">Lipa na M-Pesa</span>{% endif %}
         </button>
         <div class="small muted mt-2">
-          KES {{ mpesa_amount|intcomma }} is sent to {% if mpesa_phone %}your phone ending {{ mpesa_phone|slice:"-3:" }}{% else %}the number you enter{% endif %}. Enter your M-Pesa PIN to pay.
+          The M-Pesa prompt goes to {% if mpesa_phone %}your phone ending {{ mpesa_phone|slice:"-3:" }}{% else %}the number you enter{% endif %}. Enter your M-Pesa PIN to pay.
         </div>
       </form>
     </div>
@@ -81,9 +100,9 @@
   <div class="pay-panel text-center">
     <div class="paid-label"><span>PAID</span></div>
     <p class="mt-3 mb-3">Thank you. This invoice has been paid.</p>
-    {% if receipt %}
-      <a class="btn btn-dark btn-lg" href="{% url 'public_receipt_pdf' invoice.public_token %}">Download receipt</a>
-    {% endif %}
+    {% for r in receipts %}
+      <a class="btn btn-dark btn-lg mb-2" href="{% url 'public_receipt_pdf' invoice.public_token r.pk %}">Download receipt {{ r.number }}</a>
+    {% endfor %}
   </div>
   {% endif %}
 {% endblock %}

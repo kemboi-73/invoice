@@ -2,7 +2,8 @@
 
 Rules enforced here:
 - Amounts are computed on the server from the invoice total. Browser input is never trusted.
-- M-Pesa is confirmed only when transaction-status returns SUCCESS and the paid amount covers the amount due.
+- M-Pesa is confirmed only when transaction-status returns SUCCESS and the paid amount covers the amount the client asked to pay.
+- A payment can be any amount up to the balance still due. Each verified payment gets its own receipt.
 - PayPal is confirmed only when the order is COMPLETED, its capture is COMPLETED, and the captured USD amount matches.
 - A receipt and a PAID status are written once, under row locks, so duplicate callbacks cannot double-create.
 """
@@ -51,7 +52,9 @@ def extract_mpesa_code(raw):
         if isinstance(value, str) and MPESA_CODE_RE.match(value.strip().upper()):
             return value.strip().upper()
     return ""
-OPEN_STATUSES = (Invoice.Status.UNPAID, Invoice.Status.OVERDUE)
+OPEN_STATUSES = (Invoice.Status.UNPAID, Invoice.Status.PARTIAL, Invoice.Status.OVERDUE)
+# M-Pesa takes whole shillings, so a payment can run up to KES 1 past the balance; the extra is not credited.
+CREDIT_TOLERANCE = Decimal("1.00")
 
 
 class PaymentError(Exception):
@@ -71,20 +74,36 @@ def paypal_configured():
 
 
 def payable(invoice):
-    return invoice.status in OPEN_STATUSES and invoice.total > 0
+    return invoice.status in OPEN_STATUSES and invoice.balance_due > 0
 
 
 def usd_quote(invoice):
-    """KES to USD at the owner's rate from Settings. Returns None if no usable rate."""
+    """KES balance to USD at the owner's rate from Settings. Returns None if no usable rate."""
     rate = BusinessSettings.load().kes_per_usd
-    if not rate or rate <= 0 or invoice.total <= 0:
+    balance = invoice.balance_due
+    if not rate or rate <= 0 or balance <= 0:
         return None
-    return {"amount": money(invoice.total / rate), "rate": rate}
+    return {"amount": money(balance / rate), "rate": rate}
 
 
 def mpesa_amount(invoice):
-    """M-Pesa STK Push takes whole shillings, so round the KES total up."""
-    return Decimal(invoice.total).to_integral_value(rounding=ROUND_CEILING)
+    """The most a client can pay by M-Pesa: the balance, rounded up to whole shillings."""
+    return Decimal(invoice.balance_due).to_integral_value(rounding=ROUND_CEILING)
+
+
+def parse_mpesa_amount(raw, maximum):
+    """Turn the client's typed amount into whole shillings between 1 and the balance. Blank means the full balance."""
+    text = (raw or "").replace(",", "").replace(" ", "").strip()
+    if not text:
+        return maximum
+    if not text.isdigit():
+        raise PaymentError("Enter the amount in whole shillings, for example 5000.")
+    amount = Decimal(int(text))
+    if amount < 1:
+        raise PaymentError("Enter at least KES 1.")
+    if amount > maximum:
+        raise PaymentError(f"The balance due is KES {maximum:,.0f}. You can pay up to that amount.")
+    return amount
 
 
 def latest_pending_attempt(invoice):
@@ -121,7 +140,7 @@ def _mark_failed(attempt, reason, raw=None):
     logger.warning("Attempt %s failed: %s", attempt.external_reference, reason)
 
 
-def start_mpesa(invoice, phone_raw):
+def start_mpesa(invoice, phone_raw, amount_raw=""):
     if not payhero_configured():
         raise PaymentError("M-Pesa payments are not set up yet.")
     if not payable(invoice):
@@ -130,6 +149,7 @@ def start_mpesa(invoice, phone_raw):
     if not phone_intl:
         raise PaymentError("Enter a valid Safaricom number, for example 0712 345 678.")
     phone_local = "0" + phone_intl[3:]
+    amount = parse_mpesa_amount(amount_raw, mpesa_amount(invoice))
 
     # Settle any earlier M-Pesa attempt first, so a late success is recorded before we allow a retry.
     for old in invoice.attempts.filter(method=PaymentAttempt.Method.MPESA, status=PaymentAttempt.Status.PENDING):
@@ -143,12 +163,13 @@ def start_mpesa(invoice, phone_raw):
             if timezone.now() - old.created_at < MPESA_TIMEOUT:
                 raise PaymentError("A payment is already waiting for confirmation. Check its status first.")
             _mark_failed(old, "Timed out waiting for M-Pesa confirmation")
+        amount = parse_mpesa_amount(amount_raw, mpesa_amount(locked))
         attempt = PaymentAttempt.objects.create(
             invoice=locked,
             method=PaymentAttempt.Method.MPESA,
             currency="KES",
-            amount=mpesa_amount(locked),
-            kes_amount=locked.total,
+            amount=amount,
+            kes_amount=amount,
             phone_number=phone_local,
         )
 
@@ -226,7 +247,7 @@ def start_paypal(invoice):
         method=PaymentAttempt.Method.PAYPAL,
         currency="USD",
         amount=quote["amount"],
-        kes_amount=invoice.total,
+        kes_amount=invoice.balance_due,
     )
     biz = BusinessSettings.load()
     try:
@@ -310,30 +331,33 @@ def check_attempt(attempt):
 
 # --- finalisation -------------------------------------------------------------------
 
+def _review(attempt, reason, transaction_code, raw):
+    attempt.status = PaymentAttempt.Status.FAILED
+    attempt.transaction_code = transaction_code
+    attempt.failure_reason = reason
+    attempt.raw_response = raw
+    attempt.save()
+    logger.error("Payment %s needs review: %s", transaction_code, reason)
+    return None
+
+
 def finalize_payment(attempt_pk, *, amount_charged, currency, transaction_code, raw):
-    """Mark the attempt succeeded, mark the invoice paid and create the single receipt. Idempotent."""
+    """Record one verified payment as its own receipt, then re-derive the invoice status. Idempotent."""
     with transaction.atomic():
         attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt_pk)
         invoice = Invoice.objects.select_for_update().get(pk=attempt.invoice_id)
         if attempt.status == PaymentAttempt.Status.SUCCEEDED:
             return None  # duplicate callback or webhook
-        if invoice.status == Invoice.Status.PAID or Receipt.objects.filter(invoice=invoice).exists():
-            attempt.status = PaymentAttempt.Status.FAILED
-            attempt.transaction_code = transaction_code
-            attempt.failure_reason = "Verified payment arrived after the invoice was already paid. Review manually."
-            attempt.raw_response = raw
-            attempt.save()
-            logger.error("Verified payment %s for already-paid invoice %s needs review",
-                         transaction_code, invoice.number)
-            return None
-        if attempt.kes_amount != invoice.total:
-            attempt.status = PaymentAttempt.Status.FAILED
-            attempt.transaction_code = transaction_code
-            attempt.failure_reason = "Invoice total changed during payment. Review manually."
-            attempt.raw_response = raw
-            attempt.save()
-            logger.error("Invoice %s total changed during payment %s", invoice.number, transaction_code)
-            return None
+
+        remaining = invoice.balance_due
+        credit = attempt.kes_amount
+        if invoice.status == Invoice.Status.DRAFT or remaining <= 0:
+            return _review(attempt, "Verified payment arrived after the invoice was already paid. Review manually.",
+                           transaction_code, raw)
+        if credit <= 0 or credit > remaining + CREDIT_TOLERANCE:
+            return _review(attempt, f"Verified payment KES {credit} is more than the KES {remaining} still due. "
+                                    "Review manually.", transaction_code, raw)
+        credit = min(credit, remaining)
 
         attempt.status = PaymentAttempt.Status.SUCCEEDED
         attempt.transaction_code = transaction_code
@@ -341,19 +365,18 @@ def finalize_payment(attempt_pk, *, amount_charged, currency, transaction_code, 
         attempt.raw_response = raw
         attempt.save()
 
-        paid_at = timezone.now()
         receipt = Receipt.objects.create(
             invoice=invoice,
             attempt=attempt,
             amount=amount_charged,
             currency=currency,
-            amount_kes=invoice.total,
-            balance=Decimal("0.00"),
+            amount_kes=credit,
+            balance=max(remaining - credit, Decimal("0.00")),
             method=attempt.get_method_display(),
             transaction_code=transaction_code,
-            paid_at=paid_at,
+            paid_at=timezone.now(),
         )
-        invoice.mark_paid(paid_at)
+        invoice.recompute_status()
 
     receipt_pk = receipt.pk
     transaction.on_commit(lambda: send_receipt_email(receipt_pk))
@@ -371,7 +394,8 @@ def send_receipt_email(receipt_pk):
         f"Hello {receipt.invoice.client.name},\n\n"
         f"Thank you. We received your payment for invoice {receipt.invoice.number}.\n"
         f"Receipt {receipt.number}: {receipt.currency} {receipt.amount:,.2f} "
-        f"(KES {receipt.amount_kes:,.2f}) via {receipt.method}, reference {receipt.transaction_code}.\n\n"
+        f"(KES {receipt.amount_kes:,.2f}) via {receipt.method}, reference {receipt.transaction_code}.\n"
+        f"Balance still due: KES {receipt.balance:,.2f}.\n\n"
         f"Download your receipt: {link}\n\n{biz.business_name}"
     )
     msg = EmailMessage(

@@ -1,9 +1,10 @@
-import secrets
+﻿import secrets
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.db.models import Sum
 from django.urls import reverse
 from django.utils import timezone
 
@@ -93,18 +94,20 @@ class Client(models.Model):
 
 class InvoiceQuerySet(models.QuerySet):
     def sync_overdue(self):
-        """Flip unpaid invoices past their due date to overdue, and back if the due date moved."""
-        today = timezone.localdate()
-        self.filter(status=Invoice.Status.UNPAID, due_date__lt=today).update(status=Invoice.Status.OVERDUE)
-        self.filter(status=Invoice.Status.OVERDUE, due_date__gte=today).update(status=Invoice.Status.UNPAID)
+        """Re-derive the status of open invoices: overdue past the due date, part paid if money is in."""
+        for invoice in self.filter(status__in=Invoice.OPEN_STATUSES):
+            invoice.recompute_status()
 
 
 class Invoice(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         UNPAID = "unpaid", "Unpaid"
+        PARTIAL = "partial", "Part paid"
         PAID = "paid", "Paid"
         OVERDUE = "overdue", "Overdue"
+
+    OPEN_STATUSES = ("unpaid", "partial", "overdue")
 
     number = models.CharField(max_length=20, unique=True, blank=True, editable=False)
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="invoices")
@@ -137,11 +140,12 @@ class Invoice(models.Model):
         return Invoice.objects.filter(pk=self.pk).values_list("status", flat=True).first()
 
     def is_locked(self):
-        return self._db_status() == self.Status.PAID
+        """Once any money is received the invoice is part of the payment record and cannot change."""
+        return self._db_status() in (self.Status.PAID, self.Status.PARTIAL)
 
     def save(self, *args, **kwargs):
         if self.is_locked():
-            raise ValidationError("Paid invoices cannot be edited.")
+            raise ValidationError("Invoices with payments cannot be edited.")
         if not self.number:
             with transaction.atomic():
                 self.number = Counter.next("invoice", "INV")
@@ -149,17 +153,32 @@ class Invoice(models.Model):
             return
         super().save(*args, **kwargs)
 
-    def mark_paid(self, paid_at=None):
-        """Only the payment service should call this, after a verified payment."""
-        self.status = self.Status.PAID
-        self.paid_at = paid_at or timezone.now()
-        super().save(update_fields=["status", "paid_at", "updated_at"])
+    def amount_received(self):
+        return money(self.receipts.aggregate(s=Sum("amount_kes"))["s"] or 0)
+
+    def recompute_status(self):
+        """Derive the status from the receipts. Only the payment service creates receipts, then calls this."""
+        if self.status == self.Status.DRAFT:
+            return
+        received = self.amount_received()
+        latest = self.receipts.order_by("-paid_at", "-id").first()
+        if received > 0 and self.total - received <= 0:
+            status, paid_at = self.Status.PAID, (latest.paid_at if latest else timezone.now())
+        else:
+            base = self.Status.PARTIAL if received > 0 else self.Status.UNPAID
+            status = self.Status.OVERDUE if self.due_date < timezone.localdate() else base
+            paid_at = None
+        if (status, paid_at) == (self.status, self.paid_at):
+            return  # nothing changed; avoid a write on every page view
+        # queryset update bypasses the locked-invoice guard in save()
+        Invoice.objects.filter(pk=self.pk).update(status=status, paid_at=paid_at, updated_at=timezone.now())
+        self.status, self.paid_at = status, paid_at
 
     # --- totals -------------------------------------------------------------
     def recalculate_totals(self):
         """Totals are always computed here on the server. Never trust submitted totals."""
         if self.is_locked():
-            raise ValidationError("Paid invoices cannot be edited.")
+            raise ValidationError("Invoices with payments cannot be edited.")
         subtotal = sum((item.amount for item in self.items.all()), Decimal("0"))
         subtotal = money(subtotal)
         tax = money(subtotal * (self.tax_rate or 0) / Decimal("100"))
@@ -172,11 +191,14 @@ class Invoice(models.Model):
     # --- display helpers ----------------------------------------------------
     @property
     def is_overdue(self):
-        return self.status == self.Status.UNPAID and self.due_date < timezone.localdate()
+        return self.status == self.Status.OVERDUE
 
     @property
     def balance_due(self):
-        return Decimal("0.00") if self.status == self.Status.PAID else self.total
+        """What is still owed in KES. Draft invoices show their full total."""
+        if self.status == self.Status.DRAFT:
+            return self.total
+        return max(self.total - self.amount_received(), Decimal("0.00"))
 
     @property
     def public_path(self):
@@ -203,12 +225,12 @@ class LineItem(models.Model):
 
     def save(self, *args, **kwargs):
         if self.invoice.is_locked():
-            raise ValidationError("Paid invoices cannot be edited.")
+            raise ValidationError("Invoices with payments cannot be edited.")
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
         if self.invoice.is_locked():
-            raise ValidationError("Paid invoices cannot be edited.")
+            raise ValidationError("Invoices with payments cannot be edited.")
         return super().delete(*args, **kwargs)
 
     def __str__(self):
@@ -216,17 +238,19 @@ class LineItem(models.Model):
 
 
 class Receipt(models.Model):
-    """Created only after a verified payment. One receipt per invoice."""
+    """Created only after a verified payment. An invoice can have several, one per payment."""
 
     number = models.CharField(max_length=20, unique=True, editable=False)
-    invoice = models.OneToOneField(Invoice, on_delete=models.PROTECT, related_name="receipt")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="receipts")
     attempt = models.OneToOneField(
         "payments.PaymentAttempt", on_delete=models.PROTECT, related_name="receipt"
     )
     amount = models.DecimalField(max_digits=12, decimal_places=2, help_text="Amount actually charged")
     currency = models.CharField(max_length=3)
     amount_kes = models.DecimalField(max_digits=12, decimal_places=2, help_text="Invoice value credited in KES")
-    balance = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    balance = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), help_text="Still owed in KES after this payment"
+    )
     method = models.CharField(max_length=20)
     transaction_code = models.CharField(max_length=100)
     paid_at = models.DateTimeField()
@@ -249,4 +273,4 @@ class Receipt(models.Model):
 
     @property
     def public_path(self):
-        return reverse("public_receipt_pdf", args=[self.invoice.public_token])
+        return reverse("public_receipt_pdf", args=[self.invoice.public_token, self.pk])

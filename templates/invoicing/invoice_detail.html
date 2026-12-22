@@ -8,11 +8,11 @@
     <span class="small muted ms-2">{{ invoice.client.name }}</span>
   </div>
   <div class="d-flex flex-wrap gap-2">
-    {% if invoice.status != "paid" %}
+    {% if invoice.status == "draft" or invoice.status == "unpaid" or invoice.status == "overdue" %}
       <a class="btn btn-outline-dark btn-sm" href="{% url 'invoice_edit' invoice.pk %}">Edit</a>
     {% endif %}
     <a class="btn btn-outline-dark btn-sm" href="{% url 'invoice_pdf' invoice.pk %}" target="_blank">PDF</a>
-    {% if receipt %}<a class="btn btn-outline-dark btn-sm" href="{% url 'receipt_pdf' receipt.pk %}" target="_blank">Receipt PDF</a>{% endif %}
+    {% for r in receipts %}<a class="btn btn-outline-dark btn-sm" href="{% url 'receipt_pdf' r.pk %}" target="_blank">{{ r.number }} PDF</a>{% endfor %}
   </div>
 </div>
 

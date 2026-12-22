@@ -16,11 +16,11 @@
         {% if receipt %}
           <div class="doc-title">Receipt</div>
           <div class="doc-number">{{ receipt.number }}</div>
-          <div class="paid-label"><span>PAID</span></div>
+          <div class="paid-label"><span>{% if receipt.balance > 0 %}PART PAID{% else %}PAID{% endif %}</span></div>
         {% else %}
           <div class="doc-title">Invoice</div>
           <div class="doc-number">{{ invoice.number|default:"DRAFT" }}</div>
-          {% if invoice.status == "paid" %}<div class="paid-label"><span>PAID</span></div>{% endif %}
+          {% if invoice.status == "paid" %}<div class="paid-label"><span>PAID</span></div>{% elif invoice.status == "partial" %}<div class="paid-label"><span>PART PAID</span></div>{% endif %}
         {% endif %}
       </td>
     </tr>
@@ -82,9 +82,13 @@
     <tr><td>Discount</td><td class="num">-{{ invoice.discount|intcomma }}</td></tr>
     {% endif %}
     <tr class="grand">
-      <td><span class="grand-label">{% if receipt %}Amount paid{% else %}Total due{% endif %} (KES)</span></td>
-      <td class="num"><span class="grand-amount">{{ invoice.total|intcomma }}</span></td>
+      <td><span class="grand-label">{% if receipt %}Amount received{% else %}Total (KES){% endif %}</span></td>
+      <td class="num"><span class="grand-amount">{% if receipt %}{{ receipt.amount_kes|intcomma }}{% else %}{{ invoice.total|intcomma }}{% endif %}</span></td>
     </tr>
+    {% if not receipt and invoice.amount_received > 0 %}
+    <tr><td>Paid to date</td><td class="num">{{ invoice.amount_received|intcomma }}</td></tr>
+    <tr><td><strong>Balance due</strong></td><td class="num"><strong>{{ invoice.balance_due|intcomma }}</strong></td></tr>
+    {% endif %}
   </table>
 
   {% if receipt %}

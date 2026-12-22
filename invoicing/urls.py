@@ -27,7 +27,9 @@ owner_urlpatterns = [
 public_urlpatterns = [
     path("i/<str:token>/", views.public_invoice, name="public_invoice"),
     path("i/<str:token>/invoice.pdf", views.public_invoice_pdf, name="public_invoice_pdf"),
-    path("i/<str:token>/receipt.pdf", views.public_receipt_pdf, name="public_receipt_pdf"),
+    path("i/<str:token>/receipts/<int:pk>.pdf", views.public_receipt_pdf, name="public_receipt_pdf"),
+    # Older email links point here: the most recent receipt.
+    path("i/<str:token>/receipt.pdf", views.public_receipt_pdf, name="public_receipt_latest"),
 ]
 
 urlpatterns = owner_urlpatterns + public_urlpatterns

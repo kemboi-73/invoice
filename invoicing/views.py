@@ -16,7 +16,7 @@ from payments.models import PaymentAttempt
 
 from . import documents
 from .forms import BusinessSettingsForm, ClientForm, InvoiceForm, LineItemFormSet
-from .models import BusinessSettings, Client, Invoice, Receipt
+from .models import BusinessSettings, Client, Invoice, Receipt, money
 from .utils import mailto_url, normalise_ke_phone, whatsapp_url
 
 
@@ -71,15 +71,17 @@ def _pdf_or_message(request, render, redirect_to):
 def dashboard(request):
     Invoice.objects.sync_overdue()
     qs = Invoice.objects.all()
+    # "paid" is money actually received; "unpaid" and "overdue" are what is still owed on open invoices.
+    open_invoices = [inv for inv in qs.filter(status__in=Invoice.OPEN_STATUSES) if inv.balance_due > 0]
     totals = {
-        "paid": qs.filter(status=Invoice.Status.PAID).aggregate(s=Sum("total"))["s"] or Decimal("0.00"),
-        "unpaid": qs.filter(status=Invoice.Status.UNPAID).aggregate(s=Sum("total"))["s"] or Decimal("0.00"),
-        "overdue": qs.filter(status=Invoice.Status.OVERDUE).aggregate(s=Sum("total"))["s"] or Decimal("0.00"),
+        "paid": Receipt.objects.aggregate(s=Sum("amount_kes"))["s"] or Decimal("0.00"),
+        "unpaid": sum((inv.balance_due for inv in open_invoices if inv.status != Invoice.Status.OVERDUE), Decimal("0.00")),
+        "overdue": sum((inv.balance_due for inv in open_invoices if inv.status == Invoice.Status.OVERDUE), Decimal("0.00")),
     }
     counts = {
         "paid": qs.filter(status=Invoice.Status.PAID).count(),
-        "unpaid": qs.filter(status=Invoice.Status.UNPAID).count(),
-        "overdue": qs.filter(status=Invoice.Status.OVERDUE).count(),
+        "unpaid": sum(1 for inv in open_invoices if inv.status != Invoice.Status.OVERDUE),
+        "overdue": sum(1 for inv in open_invoices if inv.status == Invoice.Status.OVERDUE),
     }
     recent = qs.select_related("client")[:8]
     return render(request, "invoicing/dashboard.html", {
@@ -178,7 +180,9 @@ def invoice_detail(request, pk):
     ctx = {"invoice": invoice, "items": invoice.items.all(), "attempts": invoice.attempts.all()[:5]}
     ctx.update(documents.business_context())
     ctx.update(_share_context(invoice))
-    ctx["receipt"] = getattr(invoice, "receipt", None) if invoice.status == Invoice.Status.PAID else None
+    ctx["receipts"] = invoice.receipts.all()
+    # Fully paid invoices show their receipt, so the preview reads as the receipt.
+    ctx["receipt"] = ctx["receipts"].first() if invoice.status == Invoice.Status.PAID else None
     return render(request, "invoicing/invoice_detail.html", ctx)
 
 
@@ -231,12 +235,22 @@ def invoice_record_paypal(request, pk):
         messages.error(request, f"PayPal transaction {txn} is already recorded.")
         return detail
 
+    rate = BusinessSettings.load().kes_per_usd
+    if not rate or rate <= 0:
+        messages.error(request, "Set the KES per USD rate in Settings before recording PayPal payments.")
+        return detail
+    balance = invoice.balance_due
+    kes = money(amount * rate)
+    if kes > balance + pay.CREDIT_TOLERANCE:
+        messages.error(request, f"That is more than the balance due (KES {balance:,.2f}). Check the USD amount.")
+        return detail
+
     attempt = PaymentAttempt.objects.create(
         invoice=invoice,
         method=PaymentAttempt.Method.PAYPAL,
         currency="USD",
         amount=amount,
-        kes_amount=invoice.total,
+        kes_amount=min(kes, balance),
     )
     receipt = pay.finalize_payment(
         attempt.pk,
@@ -246,9 +260,11 @@ def invoice_record_paypal(request, pk):
         raw={"recorded_by": "owner"},
     )
     if receipt is None:
-        messages.error(request, "Payment could not be recorded. Check the invoice total and try again.")
+        messages.error(request, "Payment could not be recorded. Check the invoice and try again.")
     else:
-        messages.success(request, f"Payment recorded. Receipt {receipt.number} created and {invoice.number} is paid.")
+        invoice.refresh_from_db()
+        state = "is paid" if invoice.status == Invoice.Status.PAID else f"is part paid, KES {invoice.balance_due:,.2f} still due"
+        messages.success(request, f"Payment recorded. Receipt {receipt.number} created and {invoice.number} {state}.")
     return detail
 
 
@@ -329,7 +345,10 @@ def public_invoice(request, token):
     ctx = {
         "invoice": invoice,
         "items": invoice.items.all(),
-        "receipt": getattr(invoice, "receipt", None) if invoice.status == Invoice.Status.PAID else None,
+        "receipts": invoice.receipts.all(),
+        "receipt": invoice.receipts.first() if invoice.status == Invoice.Status.PAID else None,
+        "paid_to_date": invoice.amount_received(),
+        "balance_due": invoice.balance_due,
         "attempt": pay.latest_pending_attempt(invoice),
         "last_failed": pay.last_failed_attempt(invoice),
         "mpesa_enabled": biz.show_mpesa and pay.payhero_configured(),
@@ -357,10 +376,12 @@ def public_invoice_pdf(request, token):
         return _pdf_unavailable_response()
 
 
-def public_receipt_pdf(request, token):
+def public_receipt_pdf(request, token, pk=None):
     invoice = _public_invoice_or_404(token)
-    receipt = getattr(invoice, "receipt", None)
-    if invoice.status != Invoice.Status.PAID or receipt is None:
+    receipts = invoice.receipts.all()
+    # With no pk (older email links), serve the most recent receipt.
+    receipt = receipts.filter(pk=pk).first() if pk else receipts.first()
+    if receipt is None:
         from django.http import Http404
         raise Http404()
     try:

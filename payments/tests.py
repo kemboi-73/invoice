@@ -342,7 +342,7 @@ class ReceiptEmailTests(PaymentTestBase):
                                   "external_reference": attempt.external_reference}):
             services.check_mpesa(attempt)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("/receipt.pdf", mail.outbox[0].body)
+        self.assertIn("/receipts/", mail.outbox[0].body)
         receipt = Receipt.objects.get()
         self.assertIsNotNone(receipt.email_sent_at)
         services.send_receipt_email(receipt.pk)
@@ -400,3 +400,43 @@ class SecurityHeaderTests(TestCase):
                                      due_date=timezone.localdate(), status=Invoice.Status.UNPAID)
         resp = self.client.get(reverse("public_invoice", args=[inv.public_token]))
         self.assertIn(b'name="robots"', resp.content)
+
+
+class PartialPaymentRuleTests(TestCase):
+    def setUp(self):
+        from invoicing.models import Client, Invoice, LineItem, BusinessSettings
+        BusinessSettings.load()
+        self.client_obj = Client.objects.create(name="Acme Ltd", email="ap@acme.test", phone="0712345678")
+        self.invoice = Invoice(client=self.client_obj, status=Invoice.Status.UNPAID,
+                               issue_date=timezone.localdate(), due_date=timezone.localdate())
+        self.invoice.save()
+        LineItem.objects.create(invoice=self.invoice, description="Website", quantity=Decimal("1"),
+                                unit_price=Decimal("1000"), position=0)
+        self.invoice.recalculate_totals()
+        self.invoice.refresh_from_db()
+
+    def test_parse_amount_accepts_whole_shillings_within_balance(self):
+        self.assertEqual(services.parse_mpesa_amount("5,000", Decimal("12900")), Decimal("5000"))
+        self.assertEqual(services.parse_mpesa_amount(" 250 ", Decimal("12900")), Decimal("250"))
+        self.assertEqual(services.parse_mpesa_amount("", Decimal("12900")), Decimal("12900"))
+
+    def test_parse_amount_rejects_bad_or_too_large_values(self):
+        for bad in ["abc", "12.5", "0", "20000"]:
+            with self.assertRaises(services.PaymentError, msg=bad):
+                services.parse_mpesa_amount(bad, Decimal("12900"))
+
+    def test_start_mpesa_refuses_more_than_the_balance(self):
+        with self.assertRaises(services.PaymentError):
+            services.start_mpesa(self.invoice, "0712345678", "5000")  # balance is 1000 here
+
+    def test_payment_larger_than_balance_is_held_for_review(self):
+        attempt = PaymentAttempt.objects.create(
+            invoice=self.invoice, method="mpesa", currency="KES",
+            amount=Decimal("1500"), kes_amount=Decimal("1500"),
+        )
+        receipt = services.finalize_payment(attempt.pk, amount_charged=Decimal("1500"), currency="KES",
+                                            transaction_code="TRD2W8SH4", raw={})
+        self.assertIsNone(receipt)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.FAILED)
+        self.assertEqual(self.invoice.receipts.count(), 0)

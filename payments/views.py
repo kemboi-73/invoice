@@ -37,8 +37,9 @@ def _back_to_invoice(token, **params):
 def mpesa_start(request, token):
     invoice = _open_invoice(token)
     phone = request.POST.get("phone", "")[:20]
+    amount = request.POST.get("amount", "")[:20]
     try:
-        services.start_mpesa(invoice, phone)
+        services.start_mpesa(invoice, phone, amount)
     except PaymentError as exc:
         messages.error(request, str(exc))
         return _back_to_invoice(token, phone=phone)
