@@ -35,23 +35,46 @@ MPESA_TIMEOUT = timedelta(minutes=10)
 MPESA_CODE_RE = re.compile(r"^[A-Z0-9]{9,10}$")
 # PayHero's own reference uses the same shape, so it is never used as the M-Pesa code.
 NOT_A_RECEIPT_KEYS = {"reference", "external_reference", "CheckoutRequestID", "MerchantRequestID"}
-PREFERRED_CODE_KEYS = ("mpesa_receipt_number", "mpesa_receipt", "receipt_number", "mpesa_code", "transaction_code")
+PREFERRED_CODE_KEYS = ("mpesareceiptnumber", "mpesa_receipt_number", "mpesa_receipt", "receipt_number", "mpesa_code", "transaction_code")
+
+
+def _walk(obj):
+    """Yield (key, value) for every value in a nested dict/list structure."""
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            yield str(key), value
+            yield from _walk(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _walk(item)
+
+
+def _is_excluded_key(key):
+    lowered = key.lower()
+    if any(lowered == k.lower() for k in NOT_A_RECEIPT_KEYS):
+        return True
+    # Phone numbers and account names must never become a receipt code.
+    return any(word in lowered for word in ("phone", "msisdn", "mobile", "customer", "account"))
 
 
 def extract_mpesa_code(raw):
-    """Return the M-Pesa receipt code from a PayHero response, or "" if it is not there."""
-    if not isinstance(raw, dict):
-        return ""
-    for key in PREFERRED_CODE_KEYS:
-        value = raw.get(key)
-        if isinstance(value, str) and MPESA_CODE_RE.match(value.strip().upper()):
-            return value.strip().upper()
-    for key, value in raw.items():
-        if key in NOT_A_RECEIPT_KEYS:
+    """Return the M-Pesa receipt code (e.g. TRD2W8SH4) from a PayHero response, or "" if it is not there.
+
+    A real M-Pesa code is 9-10 letters and digits and always contains at least one letter.
+    That rules out phone numbers (all digits) and long random IDs.
+    """
+    preferred = {k.lower(): rank for rank, k in enumerate(PREFERRED_CODE_KEYS)}
+    best = None  # (rank, code)
+    for key, value in _walk(raw):
+        if not isinstance(value, str) or _is_excluded_key(key):
             continue
-        if isinstance(value, str) and MPESA_CODE_RE.match(value.strip().upper()):
-            return value.strip().upper()
-    return ""
+        code = value.strip().upper()
+        if not MPESA_CODE_RE.match(code) or not re.search(r"[A-Z]", code):
+            continue
+        rank = preferred.get(key.lower(), len(preferred))
+        if best is None or rank < best[0]:
+            best = (rank, code)
+    return best[1] if best else ""
 OPEN_STATUSES = (Invoice.Status.UNPAID, Invoice.Status.PARTIAL, Invoice.Status.OVERDUE)
 # M-Pesa takes whole shillings, so a payment can run up to KES 1 past the balance; the extra is not credited.
 CREDIT_TOLERANCE = Decimal("1.00")

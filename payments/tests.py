@@ -440,3 +440,24 @@ class PartialPaymentRuleTests(TestCase):
         attempt.refresh_from_db()
         self.assertEqual(attempt.status, PaymentAttempt.Status.FAILED)
         self.assertEqual(self.invoice.receipts.count(), 0)
+
+
+class MpesaCodeRegressionTests(TestCase):
+    def test_phone_number_is_never_the_receipt_code(self):
+        from payments.services import extract_mpesa_code
+        self.assertEqual(extract_mpesa_code({"status": "SUCCESS", "phone_number": "0712345678"}), "")
+        self.assertEqual(extract_mpesa_code({"msisdn": "254712345678", "user_phone": "0712345678"}), "")
+
+    def test_all_digit_ten_character_value_is_not_a_code(self):
+        from payments.services import extract_mpesa_code
+        self.assertEqual(extract_mpesa_code({"amount": "0712345678"}), "")
+
+    def test_code_nested_inside_the_response_is_found(self):
+        from payments.services import extract_mpesa_code
+        raw = {"status": "SUCCESS", "data": {"Body": {"MpesaReceiptNumber": "TRD2W8SH4", "PhoneNumber": "254712345678"}}}
+        self.assertEqual(extract_mpesa_code(raw), "TRD2W8SH4")
+
+    def test_phone_is_ignored_even_when_a_code_is_present(self):
+        from payments.services import extract_mpesa_code
+        raw = {"phone": "0712345678", "mpesa_receipt": "QWE123RTYZ"}
+        self.assertEqual(extract_mpesa_code(raw), "QWE123RTYZ")
