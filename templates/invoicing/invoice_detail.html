@@ -40,6 +40,25 @@
 </div>
 {% endif %}
 
+{% if invoice.status != "draft" and invoice.status != "paid" %}
+<div class="card app-card p-3 mb-3">
+  <div class="label mb-2">Record a PayPal payment</div>
+  <p class="small muted mb-2">PayPal payments sent to your email are not picked up automatically. Once you see the money, enter it here to mark the invoice paid and create the receipt.</p>
+  <form method="post" action="{% url 'invoice_record_paypal' invoice.pk %}" class="row g-2">
+    {% csrf_token %}
+    <div class="col-12 col-sm-6">
+      <input class="form-control" name="transaction_id" placeholder="PayPal transaction ID" required maxlength="100">
+    </div>
+    <div class="col-8 col-sm-3">
+      <input class="form-control" name="amount" placeholder="USD received" inputmode="decimal" required>
+    </div>
+    <div class="col-4 col-sm-3">
+      <button class="btn btn-dark w-100" type="submit">Record</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
 {% if attempts %}
 <div class="card app-card p-3 mb-3">
   <div class="label mb-2">Payment attempts</div>

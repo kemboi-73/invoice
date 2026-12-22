@@ -99,4 +99,7 @@ LineItemFormSet = inlineformset_factory(
 class BusinessSettingsForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = BusinessSettings
-        fields = ["business_name", "email", "phone", "kra_pin", "logo", "signature", "kes_per_usd"]
+        fields = [
+            "business_name", "email", "phone", "kra_pin", "logo", "signature",
+            "kes_per_usd", "show_mpesa", "show_paypal", "paypal_email",
+        ]

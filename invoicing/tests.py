@@ -201,11 +201,39 @@ class OwnerViewTests(InvoiceTestBase):
         resp = self.client.post(reverse("business_settings"), {
             "business_name": "Kemboi Studio", "email": "hi@kemboi.dev", "phone": "0700000000",
             "kra_pin": "A000000000Z", "kes_per_usd": "130.5",
+            "show_mpesa": "on", "paypal_email": "kemboimichael52@gmail.com",
         })
         self.assertEqual(resp.status_code, 302)
         biz = BusinessSettings.load()
         self.assertEqual(biz.business_name, "Kemboi Studio")
         self.assertEqual(biz.kes_per_usd, Decimal("130.5000"))
+        self.assertTrue(biz.show_mpesa)
+        self.assertFalse(biz.show_paypal)  # unticked checkbox means off
+
+    def test_owner_pages_live_under_majembe(self):
+        self.client.logout()
+        self.assertEqual(self.client.get("/majembe/").status_code, 302)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get("/majembe/").status_code, 200)
+        self.assertEqual(self.client.get("/").status_code, 404)  # main domain shows nothing
+
+    def test_recording_paypal_payment_marks_paid_once(self):
+        inv = self.make_invoice(lines=(("Website", "1", "1290"),))
+        url = reverse("invoice_record_paypal", args=[inv.pk])
+        self.client.post(url, {"transaction_id": "PP-ABC123", "amount": "10.00"})
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.PAID)
+        self.assertEqual(inv.receipt.currency, "USD")
+        self.assertEqual(inv.receipt.transaction_code, "PP-ABC123")
+        # The same PayPal transaction must not create a second receipt.
+        self.client.post(url, {"transaction_id": "PP-ABC123", "amount": "10.00"})
+        self.assertEqual(inv.receipt.__class__.objects.filter(invoice=inv).count(), 1)
+
+    def test_recording_paypal_rejects_bad_amount(self):
+        inv = self.make_invoice()
+        self.client.post(reverse("invoice_record_paypal", args=[inv.pk]), {"transaction_id": "X", "amount": "abc"})
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.UNPAID)
 
 
 @override_settings(**TEST_OVERRIDES)
@@ -223,12 +251,30 @@ class PublicPageTests(InvoiceTestBase):
         url = reverse("public_invoice", args=[inv.public_token])
         with mock.patch("invoicing.context_processors.finders.find", return_value=None):
             resp = self.client.get(url)
-        self.assertContains(resp, "M-Pesa logo")
+        self.assertContains(resp, "Lipa na M-Pesa")
         with mock.patch("invoicing.context_processors.finders.find", return_value="/x/mpesa.svg"):
             resp = self.client.get(url)
         self.assertContains(resp, 'class="brand-logo"')
         self.assertContains(resp, "img/mpesa-trimmed.png")
-        self.assertNotContains(resp, '<span class="logo-ph">M-Pesa logo</span>')
+        self.assertNotContains(resp, '<span class="logo-ph">Lipa na M-Pesa</span>')
+
+    def test_owner_can_hide_each_payment_option(self):
+        inv = self.make_invoice()
+        url = reverse("public_invoice", args=[inv.public_token])
+        biz = BusinessSettings.load()
+        biz.show_mpesa = False
+        biz.show_paypal = False
+        biz.save()
+        resp = self.client.get(url)
+        self.assertNotContains(resp, "Pay with")
+        self.assertContains(resp, "Online payment is not set up yet")
+
+    def test_paypal_shows_owner_email_to_copy(self):
+        inv = self.make_invoice()
+        resp = self.client.get(reverse("public_invoice", args=[inv.public_token]))
+        self.assertContains(resp, 'id="paypal-email"')
+        self.assertContains(resp, "kemboimichael52@gmail.com")
+        self.assertContains(resp, f"<strong>{inv.number}</strong>")
 
     def test_unknown_token_is_404(self):
         self.make_invoice()

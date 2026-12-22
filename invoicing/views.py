@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -12,11 +12,12 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from payments import services as pay
+from payments.models import PaymentAttempt
 
 from . import documents
 from .forms import BusinessSettingsForm, ClientForm, InvoiceForm, LineItemFormSet
 from .models import BusinessSettings, Client, Invoice, Receipt
-from .utils import mailto_url, whatsapp_url
+from .utils import mailto_url, normalise_ke_phone, whatsapp_url
 
 
 def _error_page(title, message, status):
@@ -207,6 +208,51 @@ def invoice_issue(request, pk):
 
 
 @login_required
+@require_POST
+def invoice_record_paypal(request, pk):
+    """Record a PayPal payment the client sent to the owner's email. PayPal sends no webhook for these."""
+    invoice = get_object_or_404(Invoice, pk=pk)
+    detail = redirect("invoice_detail", pk=pk)
+    if not pay.payable(invoice):
+        messages.error(request, "This invoice is not open for payment.")
+        return detail
+
+    txn = request.POST.get("transaction_id", "").strip()[:100]
+    try:
+        amount = Decimal(request.POST.get("amount", "").strip()).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        amount = None
+    if not txn or amount is None or not amount.is_finite() or amount <= 0:
+        messages.error(request, "Enter the PayPal transaction ID and the USD amount received.")
+        return detail
+    if PaymentAttempt.objects.filter(
+        method=PaymentAttempt.Method.PAYPAL, transaction_code=txn, status=PaymentAttempt.Status.SUCCEEDED
+    ).exists():
+        messages.error(request, f"PayPal transaction {txn} is already recorded.")
+        return detail
+
+    attempt = PaymentAttempt.objects.create(
+        invoice=invoice,
+        method=PaymentAttempt.Method.PAYPAL,
+        currency="USD",
+        amount=amount,
+        kes_amount=invoice.total,
+    )
+    receipt = pay.finalize_payment(
+        attempt.pk,
+        amount_charged=amount,
+        currency="USD",
+        transaction_code=txn,
+        raw={"recorded_by": "owner"},
+    )
+    if receipt is None:
+        messages.error(request, "Payment could not be recorded. Check the invoice total and try again.")
+    else:
+        messages.success(request, f"Payment recorded. Receipt {receipt.number} created and {invoice.number} is paid.")
+    return detail
+
+
+@login_required
 def client_list(request):
     q = request.GET.get("q", "").strip()
     clients = Client.objects.all()
@@ -277,17 +323,22 @@ def _public_invoice_or_404(token):
 
 def public_invoice(request, token):
     invoice = _public_invoice_or_404(token)
+    biz = BusinessSettings.load()
+    # Client's saved phone, so M-Pesa can start with one tap. The ?phone= override is for retries after an error.
+    client_phone = normalise_ke_phone(invoice.client.phone) or invoice.client.phone
     ctx = {
         "invoice": invoice,
         "items": invoice.items.all(),
         "receipt": getattr(invoice, "receipt", None) if invoice.status == Invoice.Status.PAID else None,
         "attempt": pay.latest_pending_attempt(invoice),
         "last_failed": pay.last_failed_attempt(invoice),
-        "payhero_enabled": pay.payhero_configured(),
-        "paypal_enabled": pay.paypal_configured(),
+        "mpesa_enabled": biz.show_mpesa and pay.payhero_configured(),
+        "paypal_enabled": biz.show_paypal and bool(biz.paypal_email),
+        "paypal_email": biz.paypal_email,
         "usd": pay.usd_quote(invoice),
         "mpesa_amount": pay.mpesa_amount(invoice),
-        "mpesa_phone": request.GET.get("phone", "")[:20],
+        "mpesa_phone": request.GET.get("phone", "")[:20] or client_phone[:20],
+        "mpesa_needs_phone": not (request.GET.get("phone") or client_phone),
     }
     ctx.update(documents.business_context())
     ctx["show_payment"] = invoice.status != Invoice.Status.PAID

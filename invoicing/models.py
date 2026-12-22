@@ -46,6 +46,18 @@ class BusinessSettings(models.Model):
     kes_per_usd = models.DecimalField(
         "KES per 1 USD (for PayPal)", max_digits=10, decimal_places=4, default=Decimal("129.0000")
     )
+    show_mpesa = models.BooleanField(
+        "Show M-Pesa on invoices", default=True,
+        help_text="Turn off to hide the Lipa na M-Pesa option on client invoice pages.",
+    )
+    show_paypal = models.BooleanField(
+        "Show PayPal on invoices", default=True,
+        help_text="Turn off to hide the PayPal option on client invoice pages.",
+    )
+    paypal_email = models.EmailField(
+        "PayPal email", default="kemboimichael52@gmail.com",
+        help_text="Shown to clients so they can send the payment to this PayPal account.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

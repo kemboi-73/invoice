@@ -30,34 +30,50 @@
     </div>
     {% endif %}
 
-    {% if payhero_enabled %}
-    <form method="post" action="{% url 'mpesa_start' invoice.public_token %}" class="mb-4">
-      {% csrf_token %}
-      <label class="form-label small mb-1" for="phone">M-Pesa phone number</label>
-      <input class="form-control form-control-lg mb-2" id="phone" name="phone" type="tel" inputmode="tel"
-             autocomplete="tel" placeholder="0712 345 678" value="{{ mpesa_phone }}" required>
-      <button class="btn btn-mpesa btn-lg w-100" type="submit" {% if attempt %}disabled{% endif %}>
-        <span class="btn-inner">{% if mpesa_logo_url %}<img class="brand-logo" src="{{ mpesa_logo_url }}" alt="M-PESA">{% else %}<span class="logo-ph">M-Pesa logo</span>{% endif %}<span class="btn-text">Pay KES {{ mpesa_amount|intcomma }} with <span class="nowrap">M-Pesa</span></span></span>
-      </button>
-      <div class="small muted mt-2">A prompt will appear on your phone. Enter your M-Pesa PIN to pay.</div>
-    </form>
+    {% if mpesa_enabled %}
+    <div class="pay-option">
+      <div class="pay-with">Pay with</div>
+      <form method="post" action="{% url 'mpesa_start' invoice.public_token %}">
+        {% csrf_token %}
+        {% if mpesa_needs_phone %}
+        <label class="form-label small mb-1" for="phone">Your M-Pesa phone number</label>
+        <input class="form-control form-control-lg mb-2" id="phone" name="phone" type="tel" inputmode="tel"
+               autocomplete="tel" placeholder="0712 345 678" value="{{ mpesa_phone }}" required>
+        {% else %}
+        <input type="hidden" name="phone" value="{{ mpesa_phone }}">
+        {% endif %}
+        <button class="btn btn-mpesa btn-lg w-100 pay-btn" type="submit" {% if attempt %}disabled{% endif %}>
+          {% if mpesa_logo_url %}<img class="brand-logo" src="{{ mpesa_logo_url }}" alt="Lipa na M-Pesa">{% else %}<span class="logo-ph">Lipa na M-Pesa</span>{% endif %}
+        </button>
+        <div class="small muted mt-2">
+          KES {{ mpesa_amount|intcomma }} is sent to {% if mpesa_phone %}your phone ending {{ mpesa_phone|slice:"-3:" }}{% else %}the number you enter{% endif %}. Enter your M-Pesa PIN to pay.
+        </div>
+      </form>
+    </div>
     {% endif %}
+
+    {% if mpesa_enabled and paypal_enabled and usd %}<div class="pay-or">or</div>{% endif %}
 
     {% if paypal_enabled and usd %}
-    {% if payhero_enabled %}<div class="pay-or">or</div>{% endif %}
-    <form method="post" action="{% url 'paypal_start' invoice.public_token %}">
-      {% csrf_token %}
-      <div class="small mb-2">
-        You will pay <strong>USD {{ usd.amount }}</strong>.
-        Rate used: 1 USD = KES {{ usd.rate|floatformat:2 }}.
-      </div>
-      <button class="btn btn-paypal btn-lg w-100" type="submit">
-        <span class="btn-inner">{% if paypal_logo_url %}<img class="brand-logo" src="{{ paypal_logo_url }}" alt="PayPal">{% else %}<span class="logo-ph">PayPal logo</span>{% endif %}<span class="btn-text">Pay USD {{ usd.amount }} with PayPal</span></span>
+    <div class="pay-option">
+      <div class="pay-with">Pay with</div>
+      <button class="btn btn-paypal btn-lg w-100 pay-btn" type="button" data-bs-toggle="collapse" data-bs-target="#paypal-details" aria-expanded="false" aria-controls="paypal-details">
+        {% if paypal_logo_url %}<img class="brand-logo" src="{{ paypal_logo_url }}" alt="PayPal">{% else %}<span class="logo-ph">PayPal</span>{% endif %}
       </button>
-    </form>
+      <div class="collapse" id="paypal-details">
+        <div class="paypal-box mt-3">
+          <div class="small">Send <strong>USD {{ usd.amount }}</strong> to this PayPal email:</div>
+          <input class="form-control mt-2" id="paypal-email" value="{{ paypal_email }}" readonly onfocus="this.select()">
+          <button class="btn btn-outline-dark w-100 mt-2" type="button" data-copy="#paypal-email">Copy email</button>
+          <div class="small muted mt-2">
+            Rate used: 1 USD = KES {{ usd.rate|floatformat:2 }}. In the PayPal note, write <strong>{{ invoice.number }}</strong> so we can match your payment.
+          </div>
+        </div>
+      </div>
+    </div>
     {% endif %}
 
-    {% if not payhero_enabled and not paypal_enabled %}
+    {% if not mpesa_enabled and not paypal_enabled %}
       <div class="alert alert-secondary mb-0">Online payment is not set up yet. Please contact the sender for payment details.</div>
     {% endif %}
   </div>

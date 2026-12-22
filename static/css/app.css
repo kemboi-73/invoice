@@ -265,3 +265,12 @@ body.app-body, body.doc-body {
 .preview {
   overflow-x: auto;
 }
+
+/* Payment options: "Pay with" label, logo button below it */
+.pay-option { margin-bottom: 1rem; }
+.pay-with { font-size: .8rem; letter-spacing: .04em; text-transform: uppercase; color: #6b6a66; margin-bottom: .4rem; }
+.pay-btn { display: flex; align-items: center; justify-content: center; min-height: 3.5rem; padding: .6rem 1rem; }
+.pay-btn .brand-logo { height: 28px; }
+.pay-btn .logo-ph { font-weight: 600; }
+.paypal-box { background: #fff; border: 1px solid #e6e2d8; border-radius: 10px; padding: 1rem; }
+#paypal-email { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95rem; }
